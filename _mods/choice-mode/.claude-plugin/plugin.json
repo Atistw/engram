@@ -1,0 +1,6 @@
+{
+  "name": "choice-mode",
+  "version": "0.1.0",
+  "description": "每輪附上選擇題規則：推薦排第一、每個選項附機率、反對理由有根據才寫、「你決定」才代做、守門題不代做。不連網。",
+  "types": "./types/index.d.ts"
+}

@@ -75,12 +75,38 @@ const watchesText = (ws: Watch[], at: number): string => [`【我在追的事】
 const goalLine = (g: Goal): string => `${g.n}. ${g.title}${g.updated !== '' ? `（${g.updated}）` : ''}`
 const goalsText = (gs: Goal[], at: number): string => [`【我要做的事】${md(at)}`, ...gs.map(goalLine)].join('\n')
 
+// 出錯記錄：mod 出錯時引擎只寫 debug 日誌，對話裡看不到。每個 hook 的 .catch 先把錯誤寫進
+// ~/.claude/mod-errors/todo-pane_<日期>.txt，再照原樣放行；不印字，不污染對話。
+// 檔案第一行是當天累計次數，其後留最近 5 筆；記錄本身出錯一律忽略。scripts/hook_health.py 讀這個資料夾。
+const MOD = 'todo-pane'
+async function logModError($: any, event: string, err: any): Promise<void> {
+  try {
+    const home = await homeDir($)
+    if (!home) return
+    const d = new Date()
+    const day = new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) // 本機日期
+    const path = `${home}/.claude/mod-errors/${MOD}_${day}.txt`
+    let count = 0
+    let recent: string[] = []
+    try {
+      const old = String(await $.fs.read(path)).split('\n')
+      count = Number(old[0]) || 0
+      recent = old.slice(1).filter(Boolean)
+    } catch {}
+    const line = [d.toISOString(), event, err?.kind ?? '?', String(err?.message ?? '').replace(/\s+/g, ' ').slice(0, 200)].join('\t')
+    await $.fs.write(path, [String(count + 1), ...[...recent, line].slice(-5)].join('\n') + '\n')
+  } catch {}
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'todo', description: '打開待辦窗格（顯示 TASKS.md 的 🎯、👀 與近期日程）' })
     await load($)
     void $.ui.open({ id: PANE, title: '待辦' })
     $.clock.every(REFRESH_MS, () => load($))
+    return next(e)
+  }).catch(async ($, e, next) => {
+    await logModError($, 'session.start', next.error)
     return next(e)
   })
 
@@ -92,18 +118,27 @@ export const register: Register = on => {
     }
     void load($)
     return next(e)
+  }).catch(async ($, e, next) => {
+    await logModError($, 'prompt.submit', next.error)
+    return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
     const ran = await next(e)
     await load($)
     return ran
+  }).catch(async ($, e, next) => {
+    await logModError($, 'turn.complete', next.error)
+    return next(e)
   })
 
   on('command.run', { command: 'todo' }, async $ => {
     await load($)
     await $.ui.open({ id: PANE, title: '待辦' })
     return { text: '待辦窗格已打開。' }
+  }).catch(async ($, e, next) => {
+    await logModError($, 'command.run', next.error)
+    return next(e)
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -182,5 +217,8 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+  }).catch(async ($, e, next) => {
+    await logModError($, 'ui.render', next.error)
+    return next(e)
   })
 }

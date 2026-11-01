@@ -112,6 +112,29 @@ async function loadRules($: any): Promise<Rules> {
   return rules
 }
 
+// 出錯記錄：mod 出錯時引擎只寫 debug 日誌，對話裡看不到。每個 hook 的 .catch 先把錯誤寫進
+// ~/.claude/mod-errors/effort-tier_<日期>.txt，再照原樣放行；不印字，不污染對話。
+// 檔案第一行是當天累計次數，其後留最近 5 筆；記錄本身出錯一律忽略。scripts/hook_health.py 讀這個資料夾。
+const MOD = 'effort-tier'
+async function logModError($: any, event: string, err: any): Promise<void> {
+  try {
+    const home = await homeDir($)
+    if (!home) return
+    const d = new Date()
+    const day = new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) // 本機日期
+    const path = `${home}/.claude/mod-errors/${MOD}_${day}.txt`
+    let count = 0
+    let recent: string[] = []
+    try {
+      const old = String(await $.fs.read(path)).split('\n')
+      count = Number(old[0]) || 0
+      recent = old.slice(1).filter(Boolean)
+    } catch {}
+    const line = [d.toISOString(), event, err?.kind ?? '?', String(err?.message ?? '').replace(/\s+/g, ' ').slice(0, 200)].join('\t')
+    await $.fs.write(path, [String(count + 1), ...[...recent, line].slice(-5)].join('\n') + '\n')
+  } catch {}
+}
+
 export const register: Register = on => {
   const recent: string[] = []
   let current: { turnId: string; tier: Tier } = { turnId: '', tier: null }
@@ -122,6 +145,9 @@ export const register: Register = on => {
       if (recent.length > LOOKBACK + 1) recent.shift()
       current = { turnId: e.turnId, tier: classify(recent, await loadRules($)) }
     }
+    return next(e)
+  }).catch(async ($, e, next) => {
+    await logModError($, 'turn.start', next.error)
     return next(e)
   })
 
@@ -139,5 +165,8 @@ export const register: Register = on => {
       )
     } catch {}
     return yield* next(want ? { ...e, effort: want } : e)
+  }).catch(async function* ($, e, next) {
+    await logModError($, 'turn.step', next.error)
+    return yield* next(e)
   })
 }

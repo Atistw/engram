@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook：每輪注入一行「本輪模型／檔位」，供寫修正log 末欄時直接抄，不用猜。
+"""PostToolUse hook（matcher：Read|Edit|Write）：碰到修正log 檔時才注入一行「本輪模型／檔位」，供寫末欄時直接抄，不用猜。
+
+只在工具輸入的 file_path 含「修正log」時輸出，其他檔一律不輸出（不佔上下文）。
+寫修正log 前一定會先 Read，所以時間點夠早；Edit／Write 後再附一次，填錯可當場改。
 
 模型：從 transcript 最近一則 assistant 訊息的 model 欄位取。
 檔位：~/.claude/effort-tier-trace.mods.json 最近一筆的 to；附事件時間，讓讀的人看得出新舊。
-查不到就寫「未知」，不編。
+查不到就寫「未知」，不編；沒裝 effort-tier（沒有追蹤檔）時檔位一律「未知」，腳本照常結束。
+只讀檔，不寫檔、不連網。
 """
 import json
 import os
@@ -54,11 +58,19 @@ def main():
     except Exception:
         pass
     try:
-        data = json.load(sys.stdin)
+        # stdin 也要指定 UTF-8：Windows 預設 cp950，中文路徑會解析失敗而當成空輸入
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     except Exception:
         data = {}
-    model = last_model(data.get("transcript_path", "")) or "未知（新 session 尚無 assistant 訊息）"
-    print(f"🏷️ 修正log 末欄可抄：{model}／effort {effort()}。子代理犯錯記子代理的模型。")
+    if not isinstance(data, dict):
+        data = {}
+    tool_input = data.get("tool_input")
+    path = str((tool_input if isinstance(tool_input, dict) else {}).get("file_path", ""))
+    if "修正log" not in path.replace("\\", "/"):
+        return
+    model = last_model(str(data.get("transcript_path", ""))) or "未知（新 session 尚無 assistant 訊息）"
+    msg = f"🏷️ 修正log 末欄可抄：{model}／effort {effort()}。子代理犯錯記子代理的模型。"
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": msg}}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

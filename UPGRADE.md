@@ -1,11 +1,39 @@
 ---
 tags: [升級指南]
-updated: 2026-10-22
-version: v2.1.x→v2.2.0
+updated: 2026-11-01
+version: v2.2.0→v2.3.0
 status: active
 ---
 
 > **一句話定位**：已在用舊版 Engram 的人，照這份指南升級，不用重新複製整個資料夾、不會丟掉你自己填的內容。
+
+# 升級指南：v2.2.0 → v2.3.0（2026-11-01）
+
+新增「分身」：AI 給選擇題時附推薦與每項機率，預測先封存、事後對帳；另加幾支讓你看得見「哪裡壞了」的腳本與排程步驟。**全部選用**，不想用的話，把 `README.md` 換成新版就好，其他什麼都不用做。
+
+## v2.3.0 改了什麼
+
+| 變更 | 為什麼 | 你要做什麼 |
+|------|--------|-----------|
+| 新增 `_hooks/prediction_seal/`（選用）：預測封存、對帳、報表、三段開關 | 量分身猜你猜得準不準，而且直接改舊紀錄會被抓到 | 想用再裝：照 `_hooks/prediction_seal/README.md` 註冊三支 hook；庫根可用環境變數 `ENGRAM_VAULT` 指定 |
+| 新增 `_mods/choice-mode`（選用）；`CLAUDE.md` 新增一條「分身做法」閘門 | 選擇題的格式（推薦、機率、反對理由有根據才寫、「你決定」才代做、守門題不代做）由 mod 在每輪提醒，閘門是常駐的底線 | 想用分身，把新版 `CLAUDE.md` 裡「分身做法」那一條補進你的 `CLAUDE.md`；mod 照該資料夾 README 安裝 |
+| 新增 `scripts/`（選用）：`hook_health.py`、`lint_streak.py`、`pending_oldest.py`、`state_reconcile.py`、`skill_drift.py` | 排程、hook、庫檢查壞了，原本沒人會說 | 週五排程會呼叫它們；想用就連同下一列的排程一起更新 |
+| 排程：週五加第 6 到 9 步（狀態對帳、排程對帳、hook 與 mod 報錯、雲端 skill 落後），第 4 步串上「庫檢查連兩週沒過就升級」；月初加分歧回驗與減法清單；新增「分身準度季審」排程 | 同上；分身與減法機制都靠排程定期看 | 重建排程，或把 `_schedules/排程範本.md` 裡新增的步驟貼進你現有的排程 prompt。排程檔裡標「依作者私庫排程的文件描述重寫」的步驟還沒實跑過，第一次跑請看輸出檔 |
+| 新增 `_hooks/style_nudge.sh`、`_hooks/session_brief.sh`（選用） | 每輪三行提示；新 session 開場就讀「怎麼跟你工作」那一頁 | 想用再裝；`session_brief` 要先填 `99-memory/user_工作訴求.md` |
+| `_hooks/correction_stamp.py` 改成 PostToolUse：只在讀寫修正 log 時提示，且以 UTF-8 讀輸入 | 原本每輪都輸出，多數輪用不上 | 已裝的人把 settings.json 裡的註冊改成 PostToolUse（matcher `Read\|Edit\|Write`），見 `_hooks/README.md` |
+| `_mods/effort-tier`、`_mods/todo-pane`、`_mods/vault-guards`：出錯會寫 `~/.claude/mod-errors/`，不再默默放行。`vault-guards` 另加 TASKS 單行上限（`taskLineMax`，預設 500，設 0 關掉）。新增 `_mods/cache-keepalive`（選用，工作時段可設定） | 壞了看得見；TASKS 變長會拖慢每個新對話 | 已裝的人把新版 `hooks/register.tsx` 覆蓋過去，開新 session。你的 TASKS 若有超過 500 字的單行，先拆短或把 `taskLineMax` 設大 |
+| 新增範本：`99-memory/user_工作訴求.md`、`99-memory/否決題目.md`、`02-日常運作/待辦追蹤/系統待拍板.md`；`TASKS.md` 加單行字數規則與系統待拍板指標行 | 給上面幾支腳本與 hook 讀 | 想用再填；不想用可不理 |
+| `README.md` 重排：開頭先講你會得到什麼，再逐一說明；新增 `docs/分身做法.md` 與架構圖 | 現代人看不完長開場 | 不用動 |
+
+## 驗證
+
+- 有裝預測封存的：`python -I -X utf8 _hooks/prediction_seal/test_prediction_seal.py` 全過。
+- 有用 `scripts/` 的：`scripts/` 下每個 `test_*.py` 用 `python -I -X utf8` 跑，全過。
+- 有裝 mod 的：每個 mod 資料夾跑 `claude plugin test .`（要支援 mod 的版本），全過。
+- `bash 10-操作手冊/vault-check.sh` 仍應全 PASS。
+- 這一版的 hook 與排程都是在範本副本上實跑，**真實 session 長期使用還沒驗**；出問題先看 `~/.claude/mod-errors/`。
+
+---
 
 # 升級指南：v2.1.x → v2.2.0（2026-10-22）
 

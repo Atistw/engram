@@ -14,3 +14,7 @@ Thumbs.db
 
 # 排程 cron 執行 log
 _schedules/logs/
+
+# Python 快取
+__pycache__/
+*.pyc

@@ -66,3 +66,30 @@ test('複製給別人：拿掉自己的註記，把自己的名字換成「我�
   expect(forOthers('交報表（待確認）；王大同 下週追；待你回覆', '王大同')).toBe('交報表；我 下週追')
   expect(forOthers('交報表', '')).toBe('交報表')
 })
+
+// ---- 出錯記錄 ----
+test('hook 出錯（註冊指令失敗）：寫錯誤檔，session 照樣啟動', async ($, on) => {
+  const files: Record<string, string> = {}
+  const key = (p: unknown) => String(p).split(String.fromCharCode(92)).join('/')
+  on('command.register', () => {
+    throw new Error('指令註冊壞了')
+  })
+  on('env.get', (_$: any, e: any) => ({ value: e.name === 'USERPROFILE' ? 'D:/Users/Someone' : undefined }) as any)
+  on('fs.read', (_$: any, e: any) => {
+    const q = files[key(e.path)]
+    if (q !== undefined) return { value: q } as any
+    throw new Error('ENOENT')
+  })
+  on('fs.write', (_$: any, e: any) => {
+    files[key(e.path)] = e.text
+    return { value: undefined } as any
+  })
+  on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
+  const r: any = await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(r.cwd).toBe('/')
+  const hit = Object.entries(files).find(([p]) => p.startsWith('D:/Users/Someone/.claude/mod-errors/todo-pane_'))
+  expect(hit).toBeDefined()
+  const lines = hit![1].trim().split(String.fromCharCode(10))
+  expect(lines[0]).toBe('1') // 第一行是當天累計次數
+  expect(lines[lines.length - 1]).toContain('session.start')
+})

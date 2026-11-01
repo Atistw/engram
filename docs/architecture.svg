@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 600" width="920" height="600" role="img" aria-labelledby="t d" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">
+  <title id="t">Engram 與一般 LLM wiki 的架構對照</title>
+  <desc id="d">左邊是一般 LLM wiki：資料經模型整理成互相連結的頁面，AI 能回答資料裡寫了什麼。右邊是 Engram：出處分級記得你、分身學你怎麼決定、預測封存與每週掃描讓你看得見，AI 能回答資料裡寫了什麼，加上哪些是你講的、你會怎麼選、準不準、壞沒壞。</desc>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9ca3af"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"/></marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="919" height="599" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
+
+  <!-- headers -->
+  <text x="140" y="42" text-anchor="middle" font-size="17" font-weight="700" fill="#374151">一般 LLM wiki（典型做法）</text>
+  <text x="600" y="42" text-anchor="middle" font-size="17" font-weight="700" fill="#1e3a8a">Engram</text>
+
+  <!-- left column: flat chain -->
+  <g font-size="15" text-anchor="middle" fill="#374151">
+    <rect x="20" y="70" width="240" height="70" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="140" y="111">你的資料</text>
+    <rect x="20" y="180" width="240" height="70" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="140" y="221">模型整理、改寫</text>
+    <rect x="20" y="290" width="240" height="70" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="140" y="331">互相連結的頁面</text>
+    <rect x="20" y="400" width="240" height="70" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="140" y="441">AI 能回答：資料裡寫了什麼</text>
+  </g>
+  <g stroke="#9ca3af" stroke-width="2" marker-end="url(#ag)">
+    <line x1="140" y1="140" x2="140" y2="178"/>
+    <line x1="140" y1="250" x2="140" y2="288"/>
+    <line x1="140" y1="360" x2="140" y2="398"/>
+  </g>
+  <rect x="20" y="490" width="240" height="70" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-dasharray="5 4"/>
+  <g font-size="13" text-anchor="middle" fill="#6b7280">
+    <text x="140" y="520">看不出誰說的、準不準，</text>
+    <text x="140" y="540">壞了也沒人報</text>
+  </g>
+
+  <!-- divider -->
+  <line x1="280" y1="60" x2="280" y2="560" stroke="#e5e7eb" stroke-width="2"/>
+
+  <!-- right column: three layers -->
+  <g>
+    <rect x="300" y="70" width="600" height="120" rx="10" fill="#f8fbff" stroke="#bfdbfe"/>
+    <text x="315" y="95" font-size="14" font-weight="700" fill="#1e3a8a">① 記得你：出處分級</text>
+    <g font-size="14" text-anchor="middle" fill="#1e3a8a">
+      <rect x="315" y="112" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="402" y="138" font-weight="700">A 你的原話</text><text x="402" y="159" font-size="13">逐字保存，不改寫</text>
+      <rect x="515" y="112" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="602" y="138" font-weight="700">B AI 整理</text><text x="602" y="159" font-size="13">貼「轉譯」標籤</text>
+      <rect x="715" y="112" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="802" y="138" font-weight="700">C AI 推論</text><text x="802" y="159" font-size="13">不冒充你的判斷</text>
+    </g>
+
+    <line x1="600" y1="190" x2="600" y2="208" stroke="#3b82f6" stroke-width="2" marker-end="url(#ab)"/>
+
+    <rect x="300" y="210" width="600" height="120" rx="10" fill="#f8fbff" stroke="#bfdbfe"/>
+    <text x="315" y="235" font-size="14" font-weight="700" fill="#1e3a8a">② 學你怎麼決定：分身</text>
+    <g font-size="14" text-anchor="middle" fill="#1e3a8a">
+      <rect x="315" y="252" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="402" y="278" font-weight="700">要你選擇時</text><text x="402" y="299" font-size="13">推薦＋每項機率</text>
+      <rect x="515" y="252" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="602" y="278" font-weight="700">你說「你決定」</text><text x="602" y="299" font-size="13">照你最可能的選擇代做</text>
+      <rect x="715" y="252" width="175" height="62" rx="8" fill="#fef3c7" stroke="#d97706"/>
+      <text x="802" y="278" font-weight="700" fill="#78350f">碰到你定的重大規則</text><text x="802" y="299" font-size="13" fill="#78350f">守門：停下，不代做</text>
+    </g>
+
+    <line x1="600" y1="330" x2="600" y2="348" stroke="#3b82f6" stroke-width="2" marker-end="url(#ab)"/>
+
+    <rect x="300" y="350" width="600" height="120" rx="10" fill="#f8fbff" stroke="#bfdbfe"/>
+    <text x="315" y="375" font-size="14" font-weight="700" fill="#1e3a8a">③ 看得見：量得到、壞了會報</text>
+    <g font-size="14" text-anchor="middle" fill="#1e3a8a">
+      <rect x="315" y="392" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="402" y="418" font-weight="700">預測先封存</text><text x="402" y="439" font-size="13">回答後對帳、出報表</text>
+      <rect x="515" y="392" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="602" y="418" font-weight="700">每週掃描</text><text x="602" y="439" font-size="13">壞掉的 hook 與排程</text>
+      <rect x="715" y="392" width="175" height="62" rx="8" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="802" y="418" font-weight="700">每月減法清單</text><text x="802" y="439" font-size="13">用不上的列出來刪</text>
+    </g>
+
+    <line x1="600" y1="470" x2="600" y2="488" stroke="#3b82f6" stroke-width="2" marker-end="url(#ab)"/>
+  </g>
+
+  <!-- outputs aligned on the same row -->
+  <rect x="300" y="490" width="600" height="70" rx="10" fill="#1e3a8a" stroke="#1e3a8a"/>
+  <g font-size="15" text-anchor="middle" fill="#ffffff">
+    <text x="600" y="518" font-weight="700">AI 能回答：資料裡寫了什麼，加上你會怎麼選</text>
+    <text x="600" y="541" font-size="13">哪些是你講的 · 什麼時候不該照你選 · 準不準 · 壞沒壞</text>
+  </g>
+</svg>

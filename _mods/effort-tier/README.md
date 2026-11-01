@@ -20,6 +20,7 @@ related: ["[[CLAUDE]]", "[[README]]"]
 | 只改**主對話**的請求 | 不改 subagent 的 effort |
 | 狀態列在有調整時顯示 `effort medium → high` | 沒調整就不顯示 |
 | 在本機寫一個追蹤檔，記錄最後一步改了什麼 | 不記提問內容、不連網、不讀設定檔以外的檔案 |
+| 自己出錯時寫 `~/.claude/mod-errors/effort-tier_<日期>.txt`（第一行是當天累計次數，其後最近 5 筆），照原樣放行；`scripts/hook_health.py` 讀這個資料夾 | 出錯不印字到對話 |
 
 ## 判斷規則
 
@@ -50,7 +51,7 @@ related: ["[[CLAUDE]]", "[[README]]"]
    ```json
    {
      "env": {
-       "CLAUDE_CODE_PLUGIN_DIRS": "C:/Users/你的帳號/.claude/mods/effort-tier"
+       "CLAUDE_CODE_PLUGIN_DIRS": "<你的家目錄>/.claude/mods/effort-tier"
      }
    }
    ```
@@ -112,7 +113,7 @@ claude plugin test     ~/.claude/mods/effort-tier
 ## 隱私與安全
 
 - 不連網，不呼叫模型。
-- 讀的檔案只有 `~/.claude/effort-tier.rules.json`；寫的檔案只有 `~/.claude/effort-tier-trace.mods.json`（時間、回合 id、改前改後的 effort，**不含提問內容**，每一步覆寫一次）。
+- 讀的檔案只有 `~/.claude/effort-tier.rules.json`；寫的檔案只有 `~/.claude/effort-tier-trace.mods.json`（時間、回合 id、改前改後的 effort，**不含提問內容**，每一步覆寫一次）；出錯時另寫 `~/.claude/mod-errors/effort-tier_<日期>.txt`（時間、事件、錯誤類型、錯誤訊息前 200 字，不含提問內容）。
 - 規則只在記憶體中比對你提問的前 600 字，不留存。
 
 ## 已知限制
@@ -122,7 +123,7 @@ claude plugin test     ~/.claude/mods/effort-tier
 - 「承接前兩輪」靠字數與用語判斷，遇到很短但換了主題的句子，可能被誤承接。
 - 作者的測試以單一使用者、少量 session 為主，不代表長期穩定。
 - 調高 effort 會多用 token，調低可能降低品質。實際省多少、貴多少，沒有量測。
-- 驗證範圍：29 項 mod 測試（2026-10-22 新增組織決策題 3 項），加上 2026-10-20 一次真實 session 的 8 輪實測（設定檔的人名、追加詞、預設詞、對照組，以及設定檔改壞後退回預設）；組織決策題沒有在真實 session 實測過。只驗到「送出的請求被改成什麼」，單一 session、單次執行；任何設定檔讀取失敗都退回預設規則。
+- 驗證範圍：31 項 mod 測試（2026-10-22 新增組織決策題 3 項；v2.3 新增出錯記錄 2 項），加上 2026-10-20 一次真實 session 的 8 輪實測（設定檔的人名、追加詞、預設詞、對照組，以及設定檔改壞後退回預設）；組織決策題沒有在真實 session 實測過。只驗到「送出的請求被改成什麼」，單一 session、單次執行；任何設定檔讀取失敗都退回預設規則。
 
 ## 疑難排解
 

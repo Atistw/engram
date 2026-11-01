@@ -3,6 +3,7 @@ import { test, expect } from 'claude-code/testing'
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 const written: string[] = []
+const files: Record<string, string> = {}
 const CFG_PATH_TAIL = '/.claude/effort-tier.rules.json'
 
 // 底層代表引擎：turn.start 回 turnId、ui.status 吞掉、env.get 給假家目錄、
@@ -19,10 +20,13 @@ async function seen(
     if (opts.cfg !== undefined && p.endsWith(CFG_PATH_TAIL)) {
       return { value: typeof opts.cfg === 'string' ? opts.cfg : JSON.stringify(opts.cfg) } as any
     }
+    const q = files[p]
+    if (q !== undefined) return { value: q } as any
     throw new Error('ENOENT')
   })
   on('fs.write', (_$: any, e: any) => {
     written.push(e.path)
+    files[String(e.path).split(String.fromCharCode(92)).join('/')] = e.text
     return { value: undefined } as any
   })
   on('turn.step', async function* (_$: any, e: any) {
@@ -143,4 +147,36 @@ test('追蹤檔路徑由環境變數的家目錄組成', async ($, on) => {
   expect(written.length).toBe(1)
   // 引擎會把路徑正規化成系統格式，所以比對前統一成正斜線
   expect(written[0].split(String.fromCharCode(92)).join('/')).toBe('D:/Users/Someone/.claude/effort-tier-trace.mods.json')
+})
+
+// ---- 出錯記錄 ----
+const errFile = () => Object.entries(files).find(([p]) => p.startsWith('D:/Users/Someone/.claude/mod-errors/effort-tier_'))
+test('hook 出錯（提問內容型別怪異）：寫錯誤檔、不丟錯，請求照樣送出', async ($, on) => {
+  for (const k of Object.keys(files)) delete files[k]
+  on('turn.start', (_$: any, e: any) => ({ turnId: e.turnId }))
+  on('env.get', (_$: any, e: any) => ({ value: e.name === 'USERPROFILE' ? 'D:/Users/Someone' : undefined }) as any)
+  on('fs.read', (_$: any, e: any) => {
+    const q = files[String(e.path).split(String.fromCharCode(92)).join('/')]
+    if (q !== undefined) return { value: q } as any
+    throw new Error('ENOENT')
+  })
+  on('fs.write', (_$: any, e: any) => {
+    files[String(e.path).split(String.fromCharCode(92)).join('/')] = e.text
+    return { value: undefined } as any
+  })
+  const bad: any = { text: 12345, turnId: 't1' } // 不是字串：classify 內 .replace 會丟 TypeError
+  const r: any = await $.turn.start(bad)
+  expect(r.turnId).toBe('t1')
+  await $.turn.start(bad)
+  const hit = errFile()
+  expect(hit).toBeDefined()
+  const lines = hit![1].trim().split(String.fromCharCode(10))
+  expect(lines[0]).toBe('2') // 第一行是當天累計次數
+  expect(lines.length).toBe(3) // 次數 + 兩筆記錄
+  expect(lines[lines.length - 1]).toContain('turn.start')
+})
+test('沒出錯就不寫錯誤檔', async ($, on) => {
+  for (const k of Object.keys(files)) delete files[k]
+  await seen($, on, '要不要接這個職位', 'medium')
+  expect(errFile()).toBeUndefined()
 })
