@@ -133,7 +133,7 @@ async function logModError($: any, event: string, err: any): Promise<void> {
   } catch {}
 }
 
-// 事件記錄：~/.claude/keepalive.log，每行「時間 事件 對話 細節」，留最近 80 行。
+// 事件記錄：~/.claude/keepalive.log，每行「時間 事件 對話 細節」，留最近 300 行。
 // 只記有意義的事件（建立計時器、詢問、保活結果、忙碌過期、略過原因變化），不記每次跳動；
 // 沒保活時看這個檔就知道計時器有沒有建、為什麼沒動。不含提問內容。記錄本身出錯一律忽略。
 async function trace($: any, event: string, detail = ''): Promise<void> {
@@ -151,7 +151,7 @@ async function trace($: any, event: string, detail = ''): Promise<void> {
       sid = String(await $.session.id()).slice(0, 8)
     } catch {}
     lines.push([wall(now).toISOString().slice(0, 19), event, sid, detail].join('\t'))
-    await $.fs.write(path, lines.slice(-80).join('\n') + '\n')
+    await $.fs.write(path, lines.slice(-300).join('\n') + '\n')
   } catch {}
 }
 
@@ -175,7 +175,10 @@ async function ping($: EngineInterface) {
       result = { at: await $.clock.now(), cacheRead: 0, isOk: false, note: `失敗：${String(err?.message ?? err).slice(0, 60)}` }
     }
     await update($, lastPing, () => result)
-    if (result.isOk) await update($, lastActivityAt, () => result.at)
+    if (result.isOk) {
+      await saveActivity($, result.at)
+      await markPing($, result.at)
+    }
     await trace($, 'ping', `${result.note}；讀 ${Math.round(result.cacheRead / 1000)}K`)
     $.ui.status(`快取保活 ${hhmm(result.at)} ${result.note}，讀 ${Math.round(result.cacheRead / 1000)}K tokens`)
   } finally {
@@ -227,7 +230,39 @@ async function tick($: EngineInterface) {
     $.ui.toast(`閒置 ${Math.round(since / MIN)} 分鐘，${hhmm(now + ASK_WINDOW)} 自動保活快取（輸入框上方可取消）`)
     return
   }
-  return skip($, `等待中（閒置 ${Math.round(since / MIN)} 分鐘，滿 ${ASK_AFTER / MIN} 分鐘詢問）`)
+  return skip($, `等待中（上次活動 ${hhmm(now - since)}，滿 ${ASK_AFTER / MIN} 分鐘詢問）`)
+}
+
+const STORE_PREFIX = 'lastActivity:'
+const STORE_KEEP = 40
+async function saveActivity($: EngineInterface, at: number) {
+  await update($, lastActivityAt, () => at)
+  try {
+    const key = STORE_PREFIX + String(await $.session.id())
+    await $.store.delete(key)
+    await $.store.set(key, at)
+    const keys = (await $.store.keys()).filter(k => k.startsWith(STORE_PREFIX))
+    for (const k of keys.slice(0, Math.max(0, keys.length - STORE_KEEP))) await $.store.delete(k)
+  } catch (err) { await logModError($, 'saveActivity', err) }
+}
+async function restoreActivity($: EngineInterface): Promise<number | null> {
+  try {
+    const v = await $.store.get(STORE_PREFIX + String(await $.session.id()))
+    return typeof v === 'number' ? v : null
+  } catch { return null }
+}
+async function markPing($: EngineInterface, at: number) {
+  try {
+    const home = await homeDir($)
+    if (!home) return
+    const path = `${home}/.claude/keepalive-ping.json`
+    let map: Record<string, number> = {}
+    try { const old = JSON.parse(String(await $.fs.read(path))); if (old && typeof old === 'object' && !Array.isArray(old)) map = old } catch {}
+    const sid = String(await $.session.id())
+    delete map[sid]
+    map[sid] = at
+    await $.fs.write(path, JSON.stringify(Object.fromEntries(Object.entries(map).slice(-40))) + '\n')
+  } catch (err) { await logModError($, 'markPing', err) }
 }
 
 // 計時器只在 session.start 建一次的話，worker 被換掉或模組重載後它會悄悄消失（指令還在、保活不動）。
@@ -282,7 +317,11 @@ async function statusText($: EngineInterface) {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const now = await $.clock.now()
-    if ((await read($, lastActivityAt)) === null) await update($, lastActivityAt, () => now)
+    if ((await read($, lastActivityAt)) === null) {
+      const saved = await restoreActivity($)
+      await update($, lastActivityAt, () => saved ?? now)
+      if (saved !== null) await trace($, 'restore', `上次活動 ${hhmm(saved)}（重啟前）`)
+    }
     await loadConf($)
     await ensureTimer($, 'session.start')
     await $.command.register({
@@ -345,7 +384,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       busySince = null
       const now = await $.clock.now()
-      await update($, lastActivityAt, () => now)
+      await saveActivity($, now)
       await ensureTimer($, 'turn.complete')
     }
 

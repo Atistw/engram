@@ -113,7 +113,7 @@ claude plugin test     ~/.claude/mods/effort-tier
 ## 隱私與安全
 
 - 不連網，不呼叫模型。
-- 讀的檔案只有 `~/.claude/effort-tier.rules.json`；寫的檔案只有 `~/.claude/effort-tier-trace.mods.json`（時間、回合 id、改前改後的 effort，**不含提問內容**，每一步覆寫一次）；出錯時另寫 `~/.claude/mod-errors/effort-tier_<日期>.txt`（時間、事件、錯誤類型、錯誤訊息前 200 字，不含提問內容）。
+- 讀取 `~/.claude/effort-tier.rules.json` 與共用詞表；寫的檔案只有 `~/.claude/effort-tier-trace.mods.json`（時間、回合 id、改前改後的 effort，**不含提問內容**，每一步覆寫一次）；出錯時另寫 `~/.claude/mod-errors/effort-tier_<日期>.txt`（時間、事件、錯誤類型、錯誤訊息前 200 字，不含提問內容）。
 - 規則只在記憶體中比對你提問的前 600 字，不留存。
 
 ## 已知限制
@@ -123,7 +123,7 @@ claude plugin test     ~/.claude/mods/effort-tier
 - 「承接前兩輪」靠字數與用語判斷，遇到很短但換了主題的句子，可能被誤承接。
 - 作者的測試以單一使用者、少量 session 為主，不代表長期穩定。
 - 調高 effort 會多用 token，調低可能降低品質。實際省多少、貴多少，沒有量測。
-- 驗證範圍：31 項 mod 測試（2026-10-22 新增組織決策題 3 項；v2.3 新增出錯記錄 2 項），加上 2026-10-20 一次真實 session 的 8 輪實測（設定檔的人名、追加詞、預設詞、對照組，以及設定檔改壞後退回預設）；組織決策題沒有在真實 session 實測過。只驗到「送出的請求被改成什麼」，單一 session、單次執行；任何設定檔讀取失敗都退回預設規則。
+- 驗證範圍：34 項 mod 測試（2026-10-22 新增組織決策題 3 項；v2.3 新增出錯記錄 2 項），加上 2026-10-20 一次真實 session 的 8 輪實測（設定檔的人名、追加詞、預設詞、對照組，以及設定檔改壞後退回預設）；組織決策題沒有在真實 session 實測過。只驗到「送出的請求被改成什麼」，單一 session、單次執行；任何設定檔讀取失敗都退回預設規則。
 
 ## 疑難排解
 
@@ -134,3 +134,7 @@ claude plugin test     ~/.claude/mods/effort-tier
 | 該調沒調 | 關鍵字是否在提問前 600 字內，是否放在貼上內容裡；人名規則是否已在設定檔填 `person` |
 | `plugin validate` 失敗 | 用的是否為較舊的 `claude`；改用桌面版內建的執行檔 |
 | 追蹤檔沒產生 | 該 session 沒載入 mod；或家目錄環境變數（Windows 的 `USERPROFILE`、其他系統的 `HOME`）未設 |
+
+## v2.4.0 變更
+
+每輪讀取 `ENGRAM_TIER_WORDS` 指定的詞表，未指定則讀 `~/.claude/hooks/tier_words.json`；格式為 JSON 字串正規式欄位 `person`、`motive`、`diag`、`org_q`、`org_obj`、`org_act`、`basic`，`person` 可空。檔案缺少或無效時退回內建通用規則（不含人名）；原本的 `effort-tier.rules.json` 仍可追加詞。貼上區塊後的提問也會判斷；追蹤檔新增 sessionId。

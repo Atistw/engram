@@ -18,7 +18,7 @@
 
 限制：
   - 只抓會報錯的故障；不報錯但沒效果的抓不到。
-  - 沒寫錯誤檔的 mod 抓不到（_mods 內的 effort-tier、todo-pane、choice-mode 有寫）。
+  - 沒寫錯誤檔的 mod 抓不到（_mods 內的 effort-tier、todo-pane、modes 有寫）。
   - 對話紀錄的欄位名稱（attachment.type、stderr、hookEvent、timestamp）是依 Claude Code 目前的格式；
     官方改格式時這支腳本會漏報，第一次跑建議用 --days 30 看有沒有抓到東西，再決定信不信「0 筆」。
 

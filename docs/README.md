@@ -4,4 +4,4 @@
 
 | 檔案 | 內容 |
 |---|---|
-| `分身做法.md` | 分身怎麼出選擇題、什麼時候代做、什麼時候守門，以及怎麼量它準不準（對應 `_hooks/prediction_seal/`、`_mods/choice-mode/`） |
+| `分身做法.md` | 分身怎麼出選擇題、什麼時候代做、什麼時候守門，以及怎麼量它準不準（對應 `_hooks/prediction_seal/`、`_mods/modes/`） |

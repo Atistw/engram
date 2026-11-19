@@ -38,12 +38,16 @@ def last_model(path):
     return model
 
 
-def effort():
+def effort(session_id):
     p = os.path.expanduser("~/.claude/effort-tier-trace.mods.json")
     try:
         with open(p, encoding="utf-8") as f:
             line = [l for l in f.read().splitlines() if l.strip()][-1]
         d = json.loads(line)
+        if not session_id or d.get("sessionId") != session_id:
+            return "未知（追蹤檔不是本 session 寫的）"
+        if d.get("agentId"):
+            return "未知（追蹤檔最後一筆是子代理）"
         at = datetime.fromisoformat(d["at"].replace("Z", "+00:00"))
         mins = int((datetime.now(timezone.utc) - at).total_seconds() // 60)
         return f"{d.get('to') or '未知'}（追蹤檔事件距今 {mins} 分鐘）"
@@ -69,7 +73,7 @@ def main():
     if "修正log" not in path.replace("\\", "/"):
         return
     model = last_model(str(data.get("transcript_path", ""))) or "未知（新 session 尚無 assistant 訊息）"
-    msg = f"🏷️ 修正log 末欄可抄：{model}／effort {effort()}。子代理犯錯記子代理的模型。"
+    msg = f"🏷️ 修正log 末欄可抄：{model}／effort {effort(data.get('session_id'))}。子代理犯錯記子代理的模型。"
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": msg}}, ensure_ascii=False))
 
 

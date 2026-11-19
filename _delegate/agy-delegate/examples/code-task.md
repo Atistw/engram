@@ -1,0 +1,1 @@
+工作區的 code/calc.mjs 有刻意放入的錯誤。請先讀 code/calc.mjs 和 code/calc.test.mjs，只修正 add 的計算，不改測試。唯一允許執行的完整命令是 `node --test code/calc.test.mjs`，Cwd 設為工作區根目錄，執行後確認三個測試通過。不要執行其他命令，也不要安裝任何東西。answer 說明修正與測試輸出；checks 只能列實際執行結果；unverified 寫「僅假程式，不代表真實專案或硬體可用」；失敗須列 blockers。最後呼叫 finish 交回結構化結果。

@@ -1,6 +1,6 @@
 {
   "name": "cache-keepalive",
-  "version": "0.1.0",
+  "version": "2.4.0",
   "description": "工作時段內（預設平日 09:00-18:00 本機時間）主對話閒置將滿 1 小時前，先詢問、沒按就用主對話快取發一次極短請求，讓 prompt cache 不過期。時段讀 ~/.claude/cache-keepalive.json。",
   "types": "./types/index.d.ts"
 }

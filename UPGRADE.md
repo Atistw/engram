@@ -1,11 +1,40 @@
 ---
 tags: [升級指南]
-updated: 2026-11-01
-version: v2.2.0→v2.3.0
+updated: 2026-11-19
+version: v2.3.0→v2.4.0
 status: active
 ---
 
 > **一句話定位**：已在用舊版 Engram 的人，照這份指南升級，不用重新複製整個資料夾、不會丟掉你自己填的內容。
+
+# 升級指南：v2.3.0 → v2.4.0（2026-11-19）
+
+這一版補上三件事：**治理**（依據行、驗收時點、外送信任清單、派工）、**選用的外派機制**（把機械活整段交給 GPT 或 Google Antigravity），以及**五支新 hook**。全部選用；不想用的話，把 `README.md` 換成新版就好。
+
+## v2.4.0 改了什麼
+
+| 變更 | 為什麼 | 你要做什麼 |
+|------|--------|-----------|
+| `CLAUDE.md`「證據」補：說做不到前先搜；給推薦或說做不到時結尾加「依據：…」行，沒查就寫「憑記憶，沒查」且不推薦；對話裡驗證範圍縮成一行「沒驗：…」；交你跑的腳本先說有沒有實跑過 | 模型常憑記憶說「沒有現成的」；長篇驗證範圍讓回覆難讀 | 把新版「證據」那條整段換進你的 `CLAUDE.md` |
+| `CLAUDE.md`「外送外部模型」：可列自己的信任清單，清單內免去識別；本機開源模型不算外送 | 作者實際只對自己訂閱、信任的廠商放寬，其他照舊 | 想放寬就填清單；不填就跟舊版一樣全部去識別 |
+| `CLAUDE.md` 新增「派工」「外派主執行」兩條（選用）；「完成前驗收」改成只在幾個時點派一次，新增 `10-操作手冊/verifier分級.md`、`10-操作手冊/外派執行者守則.md` | 貴模型被雜事吃掉額度；每改一版就驗一次太貴；外派成果只看執行者自測會漏 | 用 Claude Code 又想省額度，補「派工」；裝了 `_delegate/` 才補「外派主執行」；有 verifier 子代理就換新版「完成前驗收」並複製兩份手冊 |
+| 新增 hook（選用）：`model_tier_nudge.py`、`idle_guard.py`、`dispatch_model_gate.py`、`intake_effort_nudge.py`、`readability_gate.py`；附 `tier_words.example.json`、`readability_allow.txt` | 「要模型自覺」的規則反覆漏，改成機器提醒或擋（見 `已知陷阱` 第 11 段） | 照 `_hooks/README.md` 挑要的註冊；用 `model_tier_nudge` 先把詞表範例複製成 `tier_words.json` 填人名 |
+| `style_nudge.sh`：✂️ 行改成「開頭三句內講完結論、差別、要你做什麼」，🎯 行加第二項「派工：…」；`correction_stamp.py`：檔位追蹤檔不是本 session 或最後一筆是子代理寫的，就寫「未知」 | 開頭三句最影響讀不讀得下去；以前會抄到別的 session 或子代理的檔位 | 已裝的人覆蓋檔案，開新 session |
+| 新增 `_delegate/`（gpt-delegate、agy-delegate）與 `_mods/usage-band`（選用） | 主模型只做判斷，能寫出驗收線的機械活整段外派，額度夠才派 | 先看 `_delegate/README.md` 的前提（node 20 以上；GPT 要 Pi 登入 ChatGPT 訂閱；agy 要裝 Antigravity CLI 並登入）。`usage-band` 沒有 `~/.claude/usage-band.json` 時只顯示 Claude 用量，不註冊外派工具 |
+| `_mods/choice-mode` 換成 `_mods/modes` | 多了「先提案」溝通模式與四種工作流（借鏡、對上文件、收尾交接、潤稿），切換方式打字就好 | 從 `CLAUDE_CODE_PLUGIN_DIRS` 移掉 choice-mode、加 modes，開新 session；設定檔仍是 `~/.claude/choice-mode.json`，不用改 |
+| 機率「隱藏」模式：作者實測 Claude 桌面 app 會把 HTML 註解顯示出來 | 原本寫「沒驗證」 | 用 `hidden` 的人在桌面 app 改 `off` |
+| `_mods/vault-guards`：拿掉 python 指令補 UTF-8 的改寫 | 改寫會讓測試過、真實 hook 環境卻壞，自動模式也會退回重送 | 在 `~/.claude/settings.json` 的 `env` 加 `"PYTHONUTF8": "1"`，再覆蓋新版 mod |
+| `_mods/effort-tier`、`cache-keepalive`、`todo-pane` 更新 | 與作者環境同步；effort-tier 可讀 `ENGRAM_TIER_WORDS` 指的詞表，跟 hook 共用 | 覆蓋新版資料夾，開新 session |
+| `已知陷阱` 新增第 10、11 段 | 外派自測全綠就採用；要模型自覺的規則會漏 | 不用動 |
+
+## 驗證
+
+- hook：`_hooks/` 裡逐支 `python -X utf8 -m unittest test_<名稱>`，全過（`test_model_tier_nudge` 1 項略過）。
+- 外派工具：`node --test _delegate/gpt-delegate/gpt-delegate.test.mjs`、`node --test _delegate/agy-delegate/*.test.mjs`，0 fail（agy 2 項 symlink 測試在 Windows 會略過）。
+- mod：每個資料夾跑 `claude plugin test .`（要支援 mod 的桌面版附的執行檔），0 fail。
+- 這一版在 engram 副本上實跑了上面的測試；**engram 版本沒有在真實 session 裡跑過**，外派工具沒有用 engram 版本實際登入外派過，macOS、Linux 沒測。出問題先看 `~/.claude/mod-errors/`（`usage-band` 不寫這裡）。
+
+---
 
 # 升級指南：v2.2.0 → v2.3.0（2026-11-01）
 

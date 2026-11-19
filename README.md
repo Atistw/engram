@@ -4,7 +4,7 @@
 
 一個放在你電腦上的 Markdown 資料夾。Claude Code、Cowork、Codex，只要能讀寫本地檔案的 AI 都能掛上去用。
 
-![Version: 2.3.0](https://img.shields.io/badge/version-2.3.0-blue.svg) &nbsp; ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+![Version: 2.4.0](https://img.shields.io/badge/version-2.4.0-blue.svg) &nbsp; ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 ---
 
@@ -124,10 +124,10 @@ Engram 用**出處分級**圈出不許被同化的保護區：
 封存設定檔有三段開關：
 
 - **顯示**：機率寫在選項後面。作者用這個，看機率是為了量分身準不準。
-- **隱藏但照樣量**：機率寫在你看不到的註解裡，報表照算。
+- **隱藏但照樣量**：機率寫在回覆末尾的 HTML 註解裡，報表照算。作者實測 Claude 桌面 app 會把註解顯示出來，藏不住；其他介面沒測。
 - **關閉**：不寫、不量。
 
-有些人看到「你會選 A：80%」就會順著選。你是這種人，就用隱藏。
+有些人看到「你會選 A：80%」就會順著選。你是這種人，在桌面 app 用關閉。
 
 ### 4. 壞了會報，用不上會被列出來
 
@@ -211,8 +211,10 @@ Engram 用**出處分級**圈出不許被同化的保護區：
 | 證據 | 沒讀檔就下結論；「已驗證」其實只驗了格式 |
 | 人事阻尼 | 談人事時，AI 的用詞一路把你的框架推得更尖銳 |
 | 分身做法 | 選擇題附機率；反對理由有根據才寫；你說「你決定」才代做；守門題不代做 |
-| 外送外部模型（選用） | 去識別時把決策結構一起刪掉，或把不該出境的內容送出去 |
+| 外送外部模型（選用） | 去識別時把決策結構一起刪掉，或把不該出境的內容送出去；可列自己的信任清單 |
+| 派工、外派主執行（選用） | 貴的模型做雜事；外派的成果只看執行者自己的測試就採用 |
 | 大決策（選用） | 大決策沒對照你自己寫好的決策原則 |
+| 完成前驗收（選用） | 該驗的時點沒驗，或每改一版就驗一次；細則見 `10-操作手冊/verifier分級.md` |
 | 入庫／寫回／被更正時／不覆述 | 日常規則：逐字稿走 skill、產出當下落檔、被更正就記修正 log（含犯錯當下的模型與檔位） |
 
 每條閘門背後的事故寫在 `10-操作手冊/已知陷阱.md`。想改閘門，先讀那份。
@@ -273,17 +275,24 @@ git commit -m "init: knowledge base"
 | 名稱 | 做什麼 | 驗證狀態 |
 |---|---|---|
 | `_hooks/prediction_seal/`（三支 hook＋一支腳本） | 分身的預測封存：記推薦與機率、對帳、代做、報表、三段開關 | 64 項測試全過；封存、對帳、報表、雜湊鏈完整跑過一輪；hook 事件格式是依腳本推的，真實 session 未驗 |
-| `_mods/choice-mode` | 選擇題規則：推薦排第一、每個選項附機率、反對理由有根據才寫、「你決定」代做、守門題不代做 | 10 項測試全過；新 session 載入未驗 |
+| `_mods/modes`（取代 `choice-mode`） | 兩個可切換的槽：溝通（選擇題、先提案）、工作流（借鏡、對上文件、收尾交接、潤稿）；打「溝通：選擇題」「工作：關」或「模式」切換。選擇題規則同舊版，機率顯示照預測封存設定 | 14 項測試全過；新 session 載入未驗 |
 | `_hooks/style_nudge.sh` | 每輪三行提示：結論先講、任務清單第一項寫「原題｜停在」、錯了才更正 | 實跑印出三行；真實 session 未驗 |
 | `_hooks/session_brief.sh` | 新 session 開場，把 `99-memory/user_工作訴求.md` 注入，讓 AI 一開始就知道怎麼跟你工作 | 有檔、缺檔兩種情況實跑過；真實 session 未驗 |
 | `_hooks/correction_stamp.py` | 讀寫修正 log 時提示當下的模型與檔位，讓最後一欄照抄 | 用依腳本欄位推的事件實跑過；真實 session 未驗 |
-| `_mods/cache-keepalive` | 工作時段內對話閒置將滿 1 小時前保住快取，避免回來第一題重讀整個 context；工作時段可設定 | 21 項測試全過；假設 prompt cache 約 1 小時，沒驗證；真實閒置未驗 |
-| `_mods/effort-tier` | 依這一輪提問自動調整思考檔位：人事與決策類、組織拆合類題目抬到 `high`，純機械雜務降到 `low`；不換模型、不連網 | 31 項測試全過（含出錯寫檔） |
-| `_mods/vault-guards` | 擋住 CHANGELOG／TASKS 被整檔覆寫；TASKS 單行超過上限（預設 500 字）就擋；Windows 上幫 python 指令補 UTF-8 | 33 項測試全過，Edit 與 Write 兩條路徑都測到 |
+| `_hooks/model_tier_nudge.py` | 人事動機、接班、組織拆合這類題目送出時，提醒先升級模型或派高階子代理；機械活提醒降檔。人名詞表自己填（`tier_words.example.json`） | 39 項測試過（1 項略過） |
+| `_hooks/dispatch_model_gate.py` | 主模型是 Opus／Fable 時，擋下沒指定便宜模型的子代理派工；寫「選 Opus 因為…」就放行 | 18 項測試全過 |
+| `_hooks/intake_effort_nudge.py` | 跑入庫類 skill 時，若檔位開太高就提醒降檔，不擋 | 14 項測試全過 |
+| `_hooks/idle_guard.py` | 對話閒置超過 60 分鐘、上下文又很大時擋一次，建議開新 session；同一則再送一次就放行 | 20 項測試全過 |
+| `_hooks/readability_gate.py` | 回覆結束時檢查：開頭是不是白話、給推薦或說做不到時有沒有「依據：」行、依據裡說搜過的這一輪真的搜過 | 48 項測試全過；作者環境實跑一天，真實 session 首次觸發有誤擋已修 |
+| `_mods/usage-band` | 輸入框上方顯示本 session 用量與 Claude 額度；設定開了才顯示 GPT／Antigravity 額度、每輪附外派提示、註冊 `gpt_delegate`／`agy_delegate` 工具 | 19 項測試全過；出錯不寫 `mod-errors`；外派工具需另裝 `_delegate/` |
+| `_delegate/`（gpt-delegate、agy-delegate） | 把能切出驗收線的機械活整段外派給 GPT（經 Pi 登入 ChatGPT 訂閱）或 Google Antigravity CLI；含唯讀查證、讀網頁、工作區寫碼三種模式與事後稽核 | gpt 16 項、agy 66 項過（2 項 symlink 測試在 Windows 略過）；真實登入與線上外派在作者環境用過，engram 版本沒實跑 |
+| `_mods/cache-keepalive` | 工作時段內對話閒置將滿 1 小時前保住快取，避免回來第一題重讀整個 context；工作時段可設定 | 24 項測試全過；假設 prompt cache 約 1 小時，沒驗證；真實閒置未驗 |
+| `_mods/effort-tier` | 依這一輪提問自動調整思考檔位：人事與決策類、組織拆合類題目抬到 `high`，純機械雜務降到 `low`；不換模型、不連網。設 `ENGRAM_TIER_WORDS` 就跟 `model_tier_nudge` 共用同一份詞表 | 34 項測試全過（含出錯寫檔） |
+| `_mods/vault-guards` | 擋住 CHANGELOG／TASKS 被整檔覆寫；TASKS 單行超過上限（預設 500 字）就擋。Windows 的 UTF-8 改在 `settings.json` 的 `env` 設 `PYTHONUTF8=1`，見該 README | 33 項測試全過，Edit 與 Write 兩條路徑都測到 |
 | `_mods/todo-pane` | 在側邊窗格顯示 TASKS 的 🎯、👀 與近期日程，可一鍵複製給別人看 | 8 項測試全過；窗格畫面沒測 |
 | `scripts/`（五支腳本） | hook 報錯掃描、庫檢查連兩週沒過就升級、最舊待辦指標、狀態對帳、雲端 skill 落後偵測；由週五排程呼叫 | 各有測試且全過；`hook_health` 只用假對話紀錄驗過 |
 
-所有 mod 出錯都會寫 `~/.claude/mod-errors/`，週五排程會掃出來。週五排程與月初、季審排程裡，週五第 4、6 到 9 步、月初的分歧回驗與減法清單、季審排程，是依作者私庫排程的文件描述重寫（排程檔段首有註明），還沒用 `claude -p` 實跑過，第一次跑請看輸出檔有沒有出現。
+除了 `usage-band`，mod 出錯都會寫 `~/.claude/mod-errors/`，週五排程會掃出來（`usage-band` 查不到用量時，狀態列顯示「未知」或失敗原因；它自己的 hook 出錯不顯示、也不留紀錄）。週五排程與月初、季審排程裡，週五第 4、6 到 9 步、月初的分歧回驗與減法清單、季審排程，是依作者私庫排程的文件描述重寫（排程檔段首有註明），還沒用 `claude -p` 實跑過，第一次跑請看輸出檔有沒有出現。
 
 ### Step 7：第一次對話驗收
 > 「我已照 README 設定完成，讀 99-memory/MEMORY.md 和 HOME.md，告訴我你對我的理解，然後幫我把當前 3 個最重要的待辦寫進 TASKS.md。」
@@ -307,6 +316,7 @@ git commit -m "init: knowledge base"
 ├── _schedules/          ← 排程 prompt 範本
 ├── _mods/               ← （選用）Claude Code mod 原始檔，裝在 ~/.claude 而非知識庫內
 ├── _hooks/              ← （選用）Claude Code hook 腳本，同樣裝在 ~/.claude
+├── _delegate/           ← （選用）外派執行工具 gpt-delegate、agy-delegate
 ├── scripts/             ← （選用）健康與對帳腳本，由週五排程呼叫
 ├── docs/                ← 說明文件：分身做法、架構圖
 ├── 00-核心定位/          ← 你是誰、工作邊界、核心方向

@@ -1,0 +1,6 @@
+{
+  "name": "modes",
+  "version": "2.4.0",
+  "description": "可切換的溝通與工作流模式",
+  "types": "./types/index.d.ts"
+}

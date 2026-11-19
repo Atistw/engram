@@ -42,7 +42,7 @@ related: ["[[docs/分身做法]]", "[[CLAUDE]]"]
    ```
 
 3. 開一個新 session。腳本從自己的位置往上找含 `99-memory/` 的資料夾當庫根；你把腳本搬到別處時，設環境變數 `ENGRAM_VAULT=<庫根>`。
-4. 建議一起開 `_mods/choice-mode`（每輪提醒 AI 用選擇題格式），或依 `CLAUDE.md`「分身做法」那條讓 AI 自己照做。AI 沒寫出選項行，這裡就沒東西封存。
+4. 建議一起開 `_mods/modes`（每輪提醒 AI 用選擇題格式），或依 `CLAUDE.md`「分身做法」那條讓 AI 自己照做。AI 沒寫出選項行，這裡就沒東西封存。
 
 ## 機率顯示：三段開關
 
@@ -55,10 +55,10 @@ related: ["[[docs/分身做法]]", "[[CLAUDE]]"]
 | 值 | 效果 |
 |---|---|
 | `show`（預設） | 機率寫在每個選項後面，報表算準度 |
-| `hidden`（也可寫 `hide`） | 機率寫在回覆最後一行 HTML 註解 `<!-- 猜你選 A=70 B=10 其他=20 -->`，報表照算。**這行在 Claude 桌面 app 會不會被隱藏，沒有驗證過** |
+| `hidden`（也可寫 `hide`） | 機率寫在回覆最後一行 HTML 註解 `<!-- 猜你選 A=70 B=10 其他=20 -->`，報表照算。**作者實測 Claude 桌面 app 會把這行顯示出來，隱藏不了** |
 | `off` | 不提醒、不讀機率 |
 
-你看到「A：80%」容易順著選，就別用 `show`，改 `hidden` 或 `off`。改完不用重開，下一輪生效。若裝了 `choice-mode`，它的設定檔也要設成同一個值。
+你看到「A：80%」容易順著選，就別用 `show`，改 `off`（`hidden` 在桌面 app 藏不住）。改完不用重開，下一輪生效。若裝了 `_mods/modes`，它的設定檔（`~/.claude/choice-mode.json`）也要設成同一個值。
 
 選填 `"people": ["王經理"]`：提到這些名字的題目歸到「人事」類（預設只認「人事、接班、面試、升遷、組織、主管、人選」這些詞）。
 
@@ -85,4 +85,4 @@ related: ["[[docs/分身做法]]", "[[CLAUDE]]"]
 - 只抓得到有寫「推薦」的選擇題，選項字母限 A～D。AI 沒照格式寫，這題就漏封存。
 - 你用自己的話回答，一律記「文字」；裡面是反對、同意還是無關，要月掃時人工分。
 - 類別（系統／人事／工作）是關鍵字判斷，會分錯；原文都留著，可以重分。
-- 驗證範圍：64 項測試（`test_prediction_seal.py`），加一次用暫存庫與暫存家目錄跑完 seal、settle、outcome、report、verify，以及用自造的 Stop／UserPromptSubmit／PostToolUse 事件分別餵三支包裝檔。事件格式是照本腳本讀的欄位（`session_id`、`transcript_path`、`prompt`、`tool_input`）推的。作者自己的庫跑的是寫死路徑的前一版，在真實 session 讀到過機率、記到過文字回覆；**這個可攜版本沒有在真實 session 裡跑過**；`hidden` 模式的註解會不會被 app 隱藏沒驗；只在 Windows 跑過。
+- 驗證範圍：64 項測試（`test_prediction_seal.py`），加一次用暫存庫與暫存家目錄跑完 seal、settle、outcome、report、verify，以及用自造的 Stop／UserPromptSubmit／PostToolUse 事件分別餵三支包裝檔。事件格式是照本腳本讀的欄位（`session_id`、`transcript_path`、`prompt`、`tool_input`）推的。作者自己的庫跑的是寫死路徑的前一版，在真實 session 讀到過機率、記到過文字回覆；**這個可攜版本沒有在真實 session 裡跑過**；`hidden` 模式的註解在桌面 app 會顯示（作者實測）；只在 Windows 跑過。

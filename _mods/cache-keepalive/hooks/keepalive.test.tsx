@@ -65,6 +65,24 @@ async function idleAfterTurn($: any, clock: { advance: (ms: number) => Promise<v
   await clock.advance(0)
 }
 
+test('重啟後還原過期活動時間，不誤發保活', async ($, on) => {
+  const now = at(8, 2026, 10, 27, 12, 0)
+  const { clock, forks, toasts } = world(on, now, TPE)
+  on('session.id', () => ({ value: 'sess-a' }) as any)
+  on('store.get', () => ({ value: now - 105 * MIN }) as any)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(54 * MIN)
+  expect(toasts.length + forks.length).toBe(0)
+})
+
+test('成功保活寫入時間檔', async ($, on) => {
+  const { clock, files } = world(on, at(8, 2026, 10, 27, 12, 0), TPE)
+  on('session.id', () => ({ value: 'sess-b' }) as any)
+  await idleAfterTurn($, clock)
+  await clock.advance(54 * MIN)
+  expect(JSON.parse(files[`${HOME}/.claude/keepalive-ping.json`])['sess-b']).toBeGreaterThan(0)
+})
+
 test('平日午休：50 分鐘詢問，3 分鐘沒按自動保活', async ($, on) => {
   const { clock, forks, toasts } = world(on, at(8, 2026, 10, 27, 12, 0), TPE)
   await idleAfterTurn($, clock)

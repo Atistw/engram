@@ -2,11 +2,11 @@ import type { Register } from 'claude-code'
 
 // vault-guards：知識庫的三個機械護欄。
 // 1. 寫回護欄：CHANGELOG／TASKS 不得被整檔覆寫成較少內容（作者的庫曾發生 CHANGELOG 被整檔覆寫、歷史只剩幾行）。
-// 2. Windows UTF-8：Bash／PowerShell 執行 python 前補 PYTHONIOENCODING=utf-8（中文輸出被系統預設編碼截斷）。
+// 2. UTF-8 由 settings.json 的 env PYTHONUTF8=1 提供，不改寫指令。
 // 3. TASKS 長行：停讀邊界以上不得新增超過上限（預設 500 字）的行（作者的 TASKS 瘦身後幾天，同一行越寫越長、篇幅又長回來）。
 //    只看這次寫入新產生的長行，既有長行不擋別處的修改。
 // 三者都只在高把握時動作；護欄自己出錯一律放行，不擋正常工作，錯誤寫進 ~/.claude/mod-errors/。
-// 1 與 3 只管 ~/.claude/vault-guards.json 列出的知識庫資料夾；沒有設定檔就只做 UTF-8 那一項（見同資料夾 README.md）。
+// 護欄只管 ~/.claude/vault-guards.json 列出的知識庫資料夾。
 
 const MOD = 'vault-guards'
 const nl = (s: string) => s.replace(/\r\n/g, '\n')
@@ -16,11 +16,6 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // 以 shell 寫檔的常見形式：重導向（非 >>）、Set-Content、Out-File、open(..., 'w')、write_text
 const SHELL_WRITE =
   /(?:[^>]|^)>\s*["']?[^\s"'|;&]*(?:CHANGELOG|TASKS)\.md|(?:Set-Content|Out-File)[^|;\n]*(?:CHANGELOG|TASKS)\.md|open\([^)]*(?:CHANGELOG|TASKS)\.md[^)]*['"]w|(?:CHANGELOG|TASKS)\.md['"]?\)?\.write_text/i
-
-// python 必須在指令位置（開頭，或 ; & | ( 之後），避免 echo python 之類的字眼被誤改
-const PYTHON = /(?:^|[;&|(])\s*(?:python3?|py)(?:\.exe)?(?=\s|$)/i
-// 只有「已經在指派」才跳過；指令裡單純出現這個字（例如 os.environ.get('PYTHONIOENCODING')）不算
-const HAS_ENCODING = /PYTHONIOENCODING\s*=|\$env:PYTHONIOENCODING\s*=/i
 
 const WRITE_MSG = (name: string) =>
   `vault-guards：${name}.md 不能整檔覆寫成較少內容。請改用 Edit 在檔頭插入一行；整檔 Write 時必須保留原文全部內容。`
@@ -171,8 +166,6 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (await shellDenied($, e.command))
       return { deny: 'vault-guards：不要用 shell 重導向或腳本整檔覆寫 CHANGELOG／TASKS。請用 Edit 在檔頭插入；要追加請用 >>。' }
-    if (PYTHON.test(e.command) && !HAS_ENCODING.test(e.command))
-      return next({ ...e, command: `export PYTHONIOENCODING=utf-8; ${e.command}` })
     return next(e)
   }).catch(async ($, e, next) => {
     await logModError($, 'tool.call', next.error)
@@ -182,8 +175,6 @@ export const register: Register = on => {
   on('tool.call', { tool: 'PowerShell' }, async ($, e, next) => {
     if (await shellDenied($, e.command))
       return { deny: 'vault-guards：不要用重導向或 Set-Content 整檔覆寫 CHANGELOG／TASKS。請用 Edit 在檔頭插入；要追加請用 Add-Content。' }
-    if (PYTHON.test(e.command) && !HAS_ENCODING.test(e.command))
-      return next({ ...e, command: `$env:PYTHONIOENCODING='utf-8'; ${e.command}` })
     return next(e)
   }).catch(async ($, e, next) => {
     await logModError($, 'tool.call', next.error)

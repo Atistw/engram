@@ -9,7 +9,7 @@ const CFG_PATH_TAIL = '/.claude/effort-tier.rules.json'
 // 底層代表引擎：turn.start 回 turnId、ui.status 吞掉、env.get 給假家目錄、
 // fs.read 只在有給設定時回設定檔內容、fs.write 記下寫入路徑、turn.step 記下送出的 effort 並回空結果。
 async function seen(
-  $: any, on: any, text: string | string[], effort: Effort, opts: { agentId?: string; cfg?: object | string } = {},
+  $: any, on: any, text: string | string[], effort: Effort, opts: { agentId?: string; cfg?: object | string; tierWords?: object | string } = {},
 ) {
   let got: unknown = 'unset'
   on('turn.start', (_$: any, e: any) => ({ turnId: e.turnId }))
@@ -17,6 +17,7 @@ async function seen(
   on('env.get', (_$: any, e: any) => ({ value: e.name === 'USERPROFILE' ? 'D:\\Users\\Someone' : undefined }) as any)
   on('fs.read', (_$: any, e: any) => {
     const p = String(e.path).split(String.fromCharCode(92)).join('/')
+    if (opts.tierWords !== undefined && p.endsWith('/.claude/hooks/tier_words.json')) return { value: typeof opts.tierWords === 'string' ? opts.tierWords : JSON.stringify(opts.tierWords) } as any
     if (opts.cfg !== undefined && p.endsWith(CFG_PATH_TAIL)) {
       return { value: typeof opts.cfg === 'string' ? opts.cfg : JSON.stringify(opts.cfg) } as any
     }
@@ -42,6 +43,14 @@ async function seen(
   for await (const _ of stream) { /* drain */ }
   return got
 }
+
+test('共用詞表的判斷詞會升檔', async ($, on) => {
+  const tierWords = { person: '', motive: '原因', diag: '特殊決策', org_q: '該不該', org_obj: '團隊', org_act: '合併', basic: '搬檔' }
+  expect(await seen($, on, '特殊決策', 'medium', { tierWords })).toBe('high')
+})
+test('詞表損壞時使用預設規則', async ($, on) => {
+  expect(await seen($, on, '接班決策', 'medium', { tierWords: '{' })).toBe('high')
+})
 
 // ---- 預設規則（沒有設定檔）----
 test('預設：人事決策類用語 medium 抬到 high', async ($, on) => {
@@ -79,6 +88,10 @@ test('subagent 不動', async ($, on) => {
 })
 test('貼上內容裡的關鍵字不算', async ($, on) => {
   expect(await seen($, on, '這段要改嗎？ <pasted_content id="a"> 接班 離職 </pasted_content>', 'medium')).toBe('medium')
+})
+
+test('貼上區塊後的提問仍參與分類', async ($, on) => {
+  expect(await seen($, on, '<pasted_content id="x">普通文字</pasted_content> 接班決策', 'medium')).toBe('high')
 })
 
 // ---- 承接前文 ----

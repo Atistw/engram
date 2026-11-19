@@ -174,7 +174,7 @@ export const register: Register = on => {
               {g.deadline !== '' ? `　⏰${g.deadline}` : ''}
               {g.updated !== '' ? `　${g.updated}` : ''}
               {g.idleDays >= STALE_DAYS ? ` ⏳${g.idleDays}天` : ''}
-              {g.tag !== '' ? `　〔${g.tag}〕` : ''}
+              {g.tag !== '' ? `　〔${g.tag.replace(/專案：/g, '')}〕` : ''}
             </Text>
           </Box>
         ))}

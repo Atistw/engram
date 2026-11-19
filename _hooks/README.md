@@ -1,20 +1,27 @@
 ---
 tags: [hook, 選用, Claude-Code, 修正log, 省token]
-updated: 2026-11-01
+updated: 2026-11-19
 status: active
 related: ["[[CLAUDE]]", "[[10-操作手冊/修正log/_模板_修正log]]", "[[99-memory/user_工作訴求]]", "[[_hooks/prediction_seal/README]]"]
 ---
 
 # _hooks：Claude Code 的 hook 腳本（選用）
 
-> **一句話定位**：四組 hook，各自獨立，挑要的裝。都只讀檔或只印字，不連網；只有 `prediction_seal` 會寫檔（寫在你的庫裡）。
+> **一句話定位**：九組 hook，各自獨立，挑要的裝。都不連網；`prediction_seal` 寫在你的庫裡，`idle_guard`、`readability_gate` 寫自己的狀態檔，幾支 hook 出錯或放行時寫 `~/.claude/mod-errors/` 讓週五排程掃到。自己出錯一律放行，不擋正常工作。
 
-| hook | 事件 | 做什麼 |
+| hook | 事件（matcher） | 做什麼 |
 |---|---|---|
 | `prediction_seal/` | UserPromptSubmit、Stop、PostToolUse | 封存 AI 的推薦與機率，你回答後自動對帳。安裝與驗證另見 [[_hooks/prediction_seal/README]] |
 | `style_nudge.sh` | UserPromptSubmit | 每輪附三行提醒：結論先講、多步任務清單第一項寫「原題｜停在」、錯了才更正 |
-| `correction_stamp.py` | PostToolUse（Read｜Edit｜Write） | 讀寫修正 log 時，附一行「本輪模型／檔位」供末欄照抄 |
+| `correction_stamp.py` | PostToolUse（`Read\|Edit\|Write`） | 讀寫修正 log 時，附一行「本輪模型／檔位」供末欄照抄 |
 | `session_brief.sh` | SessionStart | 新 session 開場注入 `99-memory/user_工作訴求.md` 整頁 |
+| `model_tier_nudge.py`（v2.4.0） | UserPromptSubmit | 人事動機、接班、組織拆合題提醒升級模型或派高階子代理；機械活提醒降檔。詞表見下 |
+| `idle_guard.py`（v2.4.0） | UserPromptSubmit | 閒置 ≥60 分鐘且上下文很大時擋一次、建議開新 session；同一則再送一次就放行 |
+| `dispatch_model_gate.py`（v2.4.0） | PreToolUse（`Agent\|Task`） | 主模型是 Opus／Fable 時，擋下會跟著用貴模型的子代理派工；description 或 prompt 寫「選 Opus 因為…」就放行；verifier 與抗辯子代理豁免 |
+| `intake_effort_nudge.py`（v2.4.0） | PreToolUse（`Skill`） | 跑入庫類 skill 時檔位開太高就提醒降檔，不擋 |
+| `readability_gate.py`（v2.4.0） | Stop | 回覆開頭不夠白話、給推薦或說做不到卻沒有「依據：」行、依據說搜過但這一輪沒搜，就要求補寫。白名單在 `readability_allow.txt` |
+
+**詞表**：`model_tier_nudge.py` 讀 `ENGRAM_TIER_WORDS` 指定的檔，沒有就讀同資料夾 `tier_words.json`，再沒有就用 `tier_words.example.json`。把範例複製成 `tier_words.json`，在 `person` 填你的上級或敏感對象的名字（用 `|` 分隔）；留空就不看人名，只看題型。`_mods/effort-tier` 讀 `ENGRAM_TIER_WORDS`，沒有就讀 `~/.claude/hooks/tier_words.json`；要兩邊共用同一份，把 `ENGRAM_TIER_WORDS` 設在 `settings.json` 的 `env`，指到你的 `tier_words.json`。
 
 ## 註冊
 
@@ -27,17 +34,30 @@ related: ["[[CLAUDE]]", "[[10-操作手冊/修正log/_模板_修正log]]", "[[99
       { "hooks": [ { "type": "command", "command": "bash \"<你的 engram 路徑>/_hooks/session_brief.sh\"" } ] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "bash \"<你的 engram 路徑>/_hooks/style_nudge.sh\"" } ] }
+      { "hooks": [
+        { "type": "command", "command": "bash \"<你的 engram 路徑>/_hooks/style_nudge.sh\"" },
+        { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/model_tier_nudge.py\"" },
+        { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/idle_guard.py\"" }
+      ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Agent|Task",
+        "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/dispatch_model_gate.py\"" } ] },
+      { "matcher": "Skill",
+        "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/intake_effort_nudge.py\"" } ] }
     ],
     "PostToolUse": [
       { "matcher": "Read|Edit|Write",
         "hooks": [ { "type": "command", "command": "python -I -X utf8 \"<你的 engram 路徑>/_hooks/correction_stamp.py\"" } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/readability_gate.py\"" } ] }
     ]
   }
 }
 ```
 
-改完開一個新 session 才生效。`prediction_seal` 的三段註冊見它自己的 README。
+只挑要用的那幾行，不用全裝。改完開一個新 session 才生效。v2.4.0 新增五支的測試：在 `_hooks/` 裡逐支跑 `python -X utf8 -m unittest test_<名稱>`，應全過（`test_model_tier_nudge` 有 1 項跨專案詞表比對會略過）。`prediction_seal` 的三段註冊見它自己的 README。
 
 ## style_nudge.sh：每輪三行提醒
 

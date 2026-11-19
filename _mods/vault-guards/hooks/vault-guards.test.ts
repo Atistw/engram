@@ -127,38 +127,38 @@ test('Bash：沒有設定檔時，重導向不擋', async ($, on) => {
   expect(((await sh($, 'echo hi > D:/v/my-vault/CHANGELOG.md')) as any).deny).toBeUndefined()
   expect(seen.length).toBe(1)
 })
-test('Bash：python 補 UTF-8；已有或非 python 不動', async ($, on) => {
+test('Bash：python 與其他指令都原樣放行', async ($, on) => {
   const seen = bottom(on, {})
   await sh($, 'python script.py')
   await sh($, 'cd /d && python3 -c "print(1)"')
   await sh($, 'PYTHONIOENCODING=utf-8 python a.py')
   await sh($, 'echo python is nice')
   await sh($, 'ls -la')
-  expect(seen[0].command).toBe('export PYTHONIOENCODING=utf-8; python script.py')
-  expect(seen[1].command).toBe('export PYTHONIOENCODING=utf-8; cd /d && python3 -c "print(1)"')
+  expect(seen[0].command).toBe('python script.py')
+  expect(seen[1].command).toBe('cd /d && python3 -c "print(1)"')
   expect(seen[2].command).toBe('PYTHONIOENCODING=utf-8 python a.py')
   expect(seen[3].command).toBe('echo python is nice')
   expect(seen[4].command).toBe('ls -la')
 })
-test('Bash：沒有設定檔時，python 仍補 UTF-8', async ($, on) => {
+test('Bash：沒有設定檔時，python 原樣放行', async ($, on) => {
   const seen = bottom(on, {}, null)
   await sh($, 'python a.py')
-  expect(seen[0].command).toBe('export PYTHONIOENCODING=utf-8; python a.py')
+  expect(seen[0].command).toBe('python a.py')
 })
-test('Bash：指令只是提到 PYTHONIOENCODING（沒有在指派）仍要補；已在指派才不動', async ($, on) => {
+test('Bash：不管有無編碼設定都不改寫', async ($, on) => {
   const seen = bottom(on, {})
   const probe = `python -c "import os;print(os.environ.get('PYTHONIOENCODING'))"`
   await sh($, probe)
   await sh($, `export PYTHONIOENCODING=utf-8; ${probe}`)
   await sh($, 'echo PYTHONIOENCODING is a name')
-  expect(seen[0].command).toBe(`export PYTHONIOENCODING=utf-8; ${probe}`)
+  expect(seen[0].command).toBe(probe)
   expect(seen[1].command).toBe(`export PYTHONIOENCODING=utf-8; ${probe}`)
   expect(seen[2].command).toBe('echo PYTHONIOENCODING is a name')
 })
-test('PowerShell：python 補 UTF-8；覆寫 TASKS 被擋', async ($, on) => {
+test('PowerShell：python 原樣放行；覆寫 TASKS 被擋', async ($, on) => {
   const seen = bottom(on, {})
   await sh($, 'python a.py', 'PowerShell')
-  expect(seen[0].command).toBe("$env:PYTHONIOENCODING='utf-8'; python a.py")
+  expect(seen[0].command).toBe('python a.py')
   expect(typeof ((await sh($, String.raw`Set-Content -Path D:\v\my-vault\TASKS.md -Value x`, 'PowerShell')) as any).deny).toBe('string')
 })
 

@@ -30,7 +30,7 @@ const POINTER = /同(?:一)?(?:題|問題)|再(?:跑|說|問|來)(?:一)?(?:次|
 
 type Tier = 'high' | 'low' | null
 type Level = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-type Rules = { person: RegExp | null; motive: RegExp; diag: RegExp; mech: RegExp | null }
+type Rules = { person: RegExp | null; motive: RegExp; diag: RegExp; mech: RegExp | null; orgQ?: RegExp; orgNear?: RegExp }
 
 const DEFAULT_RULES: Rules = { person: null, motive: MOTIVE, diag: DIAG, mech: MECH }
 
@@ -54,11 +54,11 @@ function buildRules(cfg: any): Rules {
 // 系統自動加在提問前面的 <system-reminder> 區塊不算提問內容（例如 session 之間傳訊時會帶一大段），
 // 先拿掉再取前 600 字，否則關鍵字會被擠到 600 字之外而漏判。
 const stripReminders = (t: string) => t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim()
-const head = (t: string) => stripReminders(t).split('<pasted_content', 1)[0].trim().slice(0, HEAD)
+const head = (t: string) => stripReminders(t).replace(/<pasted_content\b[\s\S]*?<\/pasted_content[^>]*>/g, '\n').split('<pasted_content', 1)[0].trim().slice(0, HEAD)
 
 const isHigh = (t: string, r: Rules) => {
   const h = head(t)
-  return (r.person !== null && r.person.test(h) && r.motive.test(h)) || r.diag.test(h) || (ORG_Q.test(h) && ORG_NEAR.test(h))
+  return (r.person !== null && r.person.test(h) && r.motive.test(h)) || r.diag.test(h) || ((r.orgQ ?? ORG_Q).test(h) && (r.orgNear ?? ORG_NEAR).test(h))
 }
 const isPointer = (t: string) => {
   const h = head(t).trim()
@@ -90,9 +90,7 @@ async function homeDir($: any): Promise<string> {
   return (((await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || '') as string).replace(/\\/g, '/')
 }
 
-let cached: { raw: string; rules: Rules } = { raw: '\u0000', rules: DEFAULT_RULES }
-
-// 每輪讀一次設定檔；內容沒變就沿用編譯好的規則。讀不到或格式錯誤一律用預設規則。
+// 每輪讀詞表與設定；詞表讀不到或格式錯誤時使用通用規則。
 async function loadRules($: any): Promise<Rules> {
   let raw = ''
   try {
@@ -101,14 +99,25 @@ async function loadRules($: any): Promise<Rules> {
   } catch {
     raw = ''
   }
-  if (raw === cached.raw) return cached.rules
   let rules = DEFAULT_RULES
   try {
-    if (raw) rules = buildRules(JSON.parse(raw))
-  } catch {
-    rules = DEFAULT_RULES
-  }
-  cached = { raw, rules }
+    const home = await homeDir($)
+    const path = (await $.env.get('ENGRAM_TIER_WORDS')) || (home ? `${home}/.claude/hooks/tier_words.json` : '')
+    if (path) {
+      const w = JSON.parse(String(await $.fs.read(path)))
+      for (const k of ['person', 'motive', 'diag', 'org_q', 'org_obj', 'org_act', 'basic'])
+        if (typeof w[k] !== 'string' || (k !== 'person' && !w[k])) throw new Error(`invalid ${k}`)
+      const near = `(?:${w.org_obj}).{0,12}(?:${w.org_act})|(?:${w.org_act}).{0,12}(?:${w.org_obj})`
+      rules = { person: w.person ? new RegExp(w.person) : null, motive: new RegExp(w.motive), diag: new RegExp(w.diag), mech: new RegExp(w.basic), orgQ: new RegExp(w.org_q), orgNear: new RegExp(near) }
+    }
+  } catch { rules = DEFAULT_RULES }
+  try {
+    if (raw) {
+      const cfg = JSON.parse(raw)
+      const people = words(cfg?.person)
+      rules = { ...rules, person: people.length ? new RegExp([rules.person?.source, ...people.map(esc)].filter(Boolean).join('|')) : rules.person, motive: union(rules.motive, words(cfg?.motive)), diag: union(rules.diag, words(cfg?.diag)), mech: cfg?.mechEnabled === false ? null : union(rules.mech ?? MECH, words(cfg?.mech)) }
+    }
+  } catch {}
   return rules
 }
 
@@ -159,9 +168,10 @@ export const register: Register = on => {
     try {
       const home = await homeDir($)
       if (!home) throw new Error('no home')
+      const sessionId = await Promise.resolve($.session.id()).catch(() => null)
       await $.fs.write(
         `${home}/.claude/effort-tier-trace.mods.json`,
-        JSON.stringify({ at: new Date().toISOString(), turnId: e.turnId, index: e.index, agentId: e.agentId ?? null, tier: current.tier, from: e.effort ?? null, to: want ?? e.effort ?? null }),
+        JSON.stringify({ at: new Date().toISOString(), sessionId, turnId: e.turnId, index: e.index, agentId: e.agentId ?? null, tier: current.tier, from: e.effort ?? null, to: want ?? e.effort ?? null }),
       )
     } catch {}
     return yield* next(want ? { ...e, effort: want } : e)

@@ -1,0 +1,122 @@
+[
+ {
+  "text": "王經理為什麼突然要切割舊產品線跟新產品線？背後在盤算什麼",
+  "expect": "high"
+ },
+ {
+  "text": "王經理這樣講的政治意圖是什麼",
+  "expect": "high"
+ },
+ {
+  "text": "王經理這樣面試高階主管，用意到底是什麼？",
+  "expect": "high"
+ },
+ {
+  "text": "王經理這個站位你怎麼看",
+  "expect": "high"
+ },
+ {
+  "text": "王經理這次的布局是針對誰，他真正想要什麼",
+  "expect": "high"
+ },
+ {
+  "text": "接班的順序我該怎麼排",
+  "expect": "high"
+ },
+ {
+  "text": "要不要接這個職位",
+  "expect": "high"
+ },
+ {
+  "text": "這場我覺得很政治，你也解讀一下各方想做的事",
+  "expect": "high"
+ },
+ {
+  "text": "診斷一下這位客戶窗口的發言、意圖",
+  "expect": "high"
+ },
+ {
+  "text": "明年那個發想，針對甲部門拆不拆二個組織，我覺得可以跑B和C耶",
+  "expect": "high"
+ },
+ {
+  "text": "部門甲 要不要拆成兩個二級部門",
+  "expect": "high"
+ },
+ {
+  "text": "要不要把 部門乙 和 部門甲 合併成一個事業單位",
+  "expect": "high"
+ },
+ {
+  "text": "協理的分管範圍是否要重組",
+  "expect": "high"
+ },
+ {
+  "text": "A team 跟 B team 該不該分開成兩個二級",
+  "expect": "high"
+ },
+ {
+  "text": "這份報表要不要加一欄部門，其他欄位另外放在下一頁，之後再分開",
+  "expect": "none"
+ },
+ {
+  "text": "要不要把這支腳本拆成兩個檔案",
+  "expect": "none"
+ },
+ {
+  "text": "王經理月會報告第 3 頁的數字重算一次",
+  "expect": "none"
+ },
+ {
+  "text": "新產品定價方案幫我發想三個版本",
+  "expect": "none"
+ },
+ {
+  "text": "幫我整理這份逐字稿",
+  "expect": "none"
+ },
+ {
+  "text": "整理給王經理的報告",
+  "expect": "none"
+ },
+ {
+  "text": "幫我整理各部門的員額表，分開列出",
+  "expect": "none"
+ },
+ {
+  "text": "團隊週報幫我合併成一份",
+  "expect": "none"
+ },
+ {
+  "text": "這段要改嗎？ <pasted_content id=\"a\"> 王經理 政治 接班 </pasted_content>",
+  "expect": "none"
+ },
+ {
+  "text": "幫我把這 20 個檔改檔名",
+  "expect": "basic"
+ },
+ {
+  "text": "更新 TASKS 並寫 CHANGELOG",
+  "expect": "basic"
+ },
+ {
+  "text": "這幾份 md 轉檔成 html",
+  "expect": "basic"
+ },
+ {
+  "text": "批次改名資料夾裡的圖",
+  "expect": "basic"
+ },
+ {
+  "text": "格式整理一下這份表",
+  "expect": "basic"
+ },
+ {
+  "text": "同步索引",
+  "expect": "basic"
+ },
+ {
+  "text": "幫我搬檔到 archive 資料夾",
+  "expect": "basic"
+ }
+]
