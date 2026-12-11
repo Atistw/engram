@@ -11,7 +11,20 @@ import type { Register } from 'claude-code'
 const MOD = 'vault-guards'
 const nl = (s: string) => s.replace(/\r\n/g, '\n')
 const slash = (p: string) => p.replace(/\\/g, '/')
+// Git Bash 式路徑 /d/x/... 在 Windows 引擎會讀成 D:\d\x\...，讀檔前轉成 D:/x/...
+const winPath = (p: string) => slash(p).replace(/^\/([a-zA-Z])\//, (_, d: string) => `${d.toUpperCase()}:/`)
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+async function resolvePath($: any, filePath: string): Promise<string> {
+  const p = winPath(filePath)
+  if (/^(?:[A-Za-z]:\/|\/|~)/.test(p)) return p
+  try {
+    const cwd = winPath(String(await $.session.cwd())).replace(/\/+$/, '')
+    return cwd ? `${cwd}/${p}` : p
+  } catch {
+    return p
+  }
+}
 
 // 以 shell 寫檔的常見形式：重導向（非 >>）、Set-Content、Out-File、open(..., 'w')、write_text
 const SHELL_WRITE =
@@ -120,13 +133,14 @@ async function shellDenied($: any, command: string): Promise<boolean> {
 
 export const register: Register = on => {
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
-    const m = /(?:^|\/)(CHANGELOG|TASKS)\.md$/i.exec(slash(e.file_path))
+    const target = await resolvePath($, e.file_path)
+    const m = /(?:^|\/)(CHANGELOG|TASKS)\.md$/i.exec(target)
     if (!m) return next(e)
     const conf = await loadConf($)
-    if (conf.dir === null || !conf.dir.test(slash(e.file_path))) return next(e)
+    if (conf.dir === null || !conf.dir.test(target)) return next(e)
     let old: string
     try {
-      old = nl((await $.fs.read(e.file_path)) as string)
+      old = nl((await $.fs.read(target)) as string)
     } catch {
       return next(e) // 檔案不存在或讀不到：當新檔放行
     }
@@ -146,11 +160,12 @@ export const register: Register = on => {
 
   // Edit 不會洗掉整檔，只管 TASKS 長行：把這次修改套到原檔上，看有沒有多出超過上限的行。
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
-    const m = /(?:^|\/)TASKS\.md$/i.exec(slash(e.file_path))
+    const target = await resolvePath($, e.file_path)
+    const m = /(?:^|\/)TASKS\.md$/i.exec(target)
     if (!m) return next(e)
     const conf = await loadConf($)
-    if (conf.dir === null || !conf.dir.test(slash(e.file_path)) || conf.lineMax <= 0) return next(e)
-    const old = nl((await $.fs.read(e.file_path)) as string) // 讀不到就丟出去，由 .catch 記錯後放行
+    if (conf.dir === null || !conf.dir.test(target) || conf.lineMax <= 0) return next(e)
+    const old = nl((await $.fs.read(target)) as string) // 讀不到就丟出去，由 .catch 記錯後放行
     const from = nl(e.old_string)
     const to = nl(e.new_string)
     if (!from || !old.includes(from)) return next(e) // 對不到就交給 Edit 自己報錯

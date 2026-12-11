@@ -1,5 +1,4 @@
-"""Stop hook；matcher：無。檢查回答開頭及依據，降低閱讀與查證負擔。
-關閉：從 settings.json 移除此 hook；錯誤時放行。"""
+"""Fail-open Stop hook: check the final reply's opening, evidence, and options."""
 
 import argparse
 from datetime import datetime, timedelta
@@ -8,6 +7,11 @@ import os
 from pathlib import Path
 import re
 import sys
+
+try:
+    import hook_text
+except ImportError:
+    hook_text = None
 
 
 TAIL_BYTES = 3 * 1024 * 1024
@@ -19,12 +23,26 @@ WORDS = re.compile(r"[A-Za-z][A-Za-z0-9_\-.]{1,}")
 NEGATIVE = re.compile(r"做不到|不可行|沒辦法|無法做到|不存在|沒有現成|自己寫|不支援|行不通|不建議")
 # 2026-11-18 主 session：「不建議」常用在庫內判斷，只觸發依據行，不要求一定上網
 INFEASIBLE = re.compile(r"做不到|不可行|沒辦法|無法做到|不存在|沒有現成|自己寫|不支援|行不通")
+STRICT_NEGATIVE = re.compile(r"做不到|不可行|沒辦法|無法做到|沒有現成|自己寫|行不通")
 SEARCHED = re.compile(r"搜尋?((?:\s*「[^」]*」[、，,\s]*)+)")
 UNCHECKED = re.compile(r"憑記憶|沒查|未查|沒有查")
+OPTION_HEADER = re.compile(r"^\s*(?:[-*] )?(?:\*\*)?([A-D])[.．、：:]")
+COUNTER_LINE = re.compile(r"反證[：:]")
+COUNTER_QUOTED = re.compile(r"`([^`]+)`|「([^」]+)」")
+COUNTER_FILE_SUFFIX = r"\.(?:jsonl|json|html|csv|txt|ps1|py|md|sh)"
+COUNTER_FILE = re.compile(r"(?<!\S)\S+?" + COUNTER_FILE_SUFFIX +
+                          r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", re.IGNORECASE)
+COUNTER_FILE_END = re.compile(COUNTER_FILE_SUFFIX + r"\Z", re.IGNORECASE)
+COUNTER_TOOL_FIELDS = {
+    "Read": ("file_path",), "Grep": ("pattern", "path"), "Glob": ("pattern", "path"),
+    "WebSearch": ("query",), "WebFetch": ("url",),
+    "Bash": ("command",), "PowerShell": ("command",),
+    "mcp__ccd_session_mgmt__search_session_transcripts": ("query",),
+}
 
 
 def home_dir():
-    override = os.environ.get("ENGRAM_READABILITY_HOME")
+    override = os.environ.get("READABILITY_HOME")
     return Path(override) if override else Path.home()
 
 
@@ -47,8 +65,11 @@ def user_text(row):
         text = content
     else:
         return None
-    return re.sub(r"<system-reminder\b[^>]*>.*?</system-reminder>", "", text,
+    text = re.sub(r"<system-reminder\b[^>]*>.*?</system-reminder>", "", text,
                   flags=re.DOTALL).strip()
+    if hook_text is not None and hook_text.NOISE.search(text[:300]):
+        return None
+    return text
 
 
 def read_turn(path, tools=None):
@@ -125,19 +146,73 @@ def unquoted(text):
     return re.sub(r"「[^」\n]*」|『[^』\n]*』", "", text)
 
 
-def check_evidence(reply, queries, urls):
-    """Return failure codes and human-readable details for a triggered reply."""
+def local_sources(tools):
+    files, patterns = [], []
+    for block in tools:
+        inputs = block.get("input")
+        if not isinstance(inputs, dict):
+            continue
+        name = block.get("name")
+        value = inputs.get("file_path" if name == "Read" else "pattern")
+        if not isinstance(value, str) or not value.strip():
+            continue
+        if name == "Read":
+            basename = value.strip().replace("\\", "/").rstrip("/").split("/")[-1]
+            if basename:
+                files.append(basename)
+        elif name in ("Grep", "Glob"):
+            patterns.append(value)
+    return files, patterns
+
+
+def evidence_line(reply):
     lines = []
     for line in reply.splitlines():
-        line = re.sub(r"^(?:\s+|[-*] |\*\*)+", "", line)
-        line = line.replace("**", "")
+        line = re.sub(r"^(?:\s+|[-*] |\*\*)+", "", line).replace("**", "")
         if re.match(r"依據[:：]", line):
             lines.append(line)
+    return lines[-1] if lines else ""
+
+
+def evidence_keywords(evidence):
+    return [k for seg in SEARCHED.findall(evidence) for k in re.findall(r"「([^」]*)」", seg)]
+
+
+def positive_match(keyword, sources):
+    key = normalized(keyword)
+    tokens = [normalized(t) for t in keyword.split() if t.strip()]
+    return bool(key) and any(key in source or (tokens and all(t in source for t in tokens))
+                             for source in sources)
+
+
+def negative_source(reply, queries, urls, files, patterns):
+    plain = unquoted(reply)
+    if not INFEASIBLE.search(plain):
+        return None
+    evidence = evidence_line(reply)
+    if queries or urls:
+        return "web"
+    if UNCHECKED.search(unquoted(evidence)):
+        return "unchecked"
+    if STRICT_NEGATIVE.search(plain):
+        return None
+    for filename in files:
+        if re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(filename)
+                     + r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", evidence, re.IGNORECASE | re.ASCII):
+            return "local_read"
+    if any(positive_match(keyword, [normalized(p) for p in patterns])
+           for keyword in evidence_keywords(evidence)):
+        return "local_grep"
+    return None
+
+
+def check_evidence(reply, queries, urls, files=(), patterns=()):
+    """Return failure codes and human-readable details for a triggered reply."""
+    evidence = evidence_line(reply)
     failures, reasons = [], []
-    if not lines:
+    if not evidence:
         failures.append("missing")
         reasons.append("缺少「依據：」行")
-    evidence = lines[-1] if lines else ""
     # 2026-11-18 首擋誤判：解釋規則時引用「沒查證」「做不到」被當成主張；「」裡的字一律不算
     plain = unquoted(reply)
     unchecked = bool(UNCHECKED.search(unquoted(evidence)))
@@ -149,20 +224,95 @@ def check_evidence(reply, queries, urls):
     normalized_queries = [normalized(query) for query in queries]
     sources = normalized_queries + [normalized(url) for url in urls]
     # 只認「搜尋」後面的引號；讀了「某檔」不算搜尋關鍵字。逐詞比對：每個詞都出現在同一筆查詢或網址就算
-    keywords = [k for seg in SEARCHED.findall(evidence) for k in re.findall(r"「([^」]*)」", seg)]
+    keywords = evidence_keywords(evidence)
+    local_patterns = [normalized(pattern) for pattern in patterns]
     for keyword in keywords:
         key = normalized(keyword)
         tokens = [normalized(t) for t in keyword.split() if t.strip()]
         if not key or not (any(key in source for source in sources)
                            or any(query and query in key for query in normalized_queries)
-                           or any(tokens and all(t in source for t in tokens) for source in sources)):
+                           or any(tokens and all(t in source for t in tokens) for source in sources)
+                           or positive_match(keyword, local_patterns)):
             if "fake_query" not in failures:
                 failures.append("fake_query")
             reasons.append(f"依據列的「{keyword}」本輪沒搜過")
-    if INFEASIBLE.search(plain) and not queries and not urls and not unchecked:
-        failures.append("no_search_negative")
-        reasons.append("說做不到但本輪沒上網查")
+    if INFEASIBLE.search(plain) and not negative_source(reply, queries, urls, files, patterns):
+        if STRICT_NEGATIVE.search(plain):
+            failures.append("no_search_negative")
+            reasons.append("說做不到但本輪沒上網查")
+        else:
+            failures.append("no_search_negative_local")
+            reasons.append("說不支援或不存在，但本輪沒上網查，依據行也沒點名讀過的檔或 Grep 關鍵字")
     return failures, reasons
+
+
+def counter_sources(tools):
+    sources = []
+    for block in tools:
+        name, inputs = block.get("name"), block.get("input")
+        if not isinstance(name, str) or not isinstance(inputs, dict):
+            continue
+        fields = ("url",) if name.startswith("mcp__Claude_Browser__") else COUNTER_TOOL_FIELDS.get(name, ())
+        for field in fields:
+            value = inputs.get(field)
+            if isinstance(value, str) and value.strip():
+                sources.append(value.casefold())
+    return sources
+
+
+def has_wrap_up_ask(tools):
+    for block in tools:
+        inputs = block.get("input")
+        if block.get("name") == "mcp__ccd_turn__wrap_up" and isinstance(inputs, dict):
+            ask = inputs.get("ask")
+            if isinstance(ask, str) and ask.strip():
+                return True
+    return False
+
+
+def counter_candidates(text):
+    quoted = (a or b for a, b in COUNTER_QUOTED.findall(text))
+    bare = (match[0] for match in COUNTER_FILE.finditer(text))
+    for candidate in (*quoted, *bare):
+        candidate = candidate.strip().casefold()
+        if candidate:
+            yield candidate
+            if COUNTER_FILE_END.search(candidate):
+                yield re.split(r"[/\\]", candidate)[-1]
+
+
+def check_counter(reply, tools, skip):
+    lines = reply.splitlines()
+    headers = [(i, m[1]) for i, line in enumerate(lines) if (m := OPTION_HEADER.match(line))]
+    options = len(headers)
+    if skip not in (None, "detail_requested"):
+        return options, "n/a", [], 0
+    if not {"A", "B"}.issubset(label for _, label in headers):
+        return options, "no_option_lines" if has_wrap_up_ask(tools) else "n/a", [], 0
+
+    sources = counter_sources(tools)
+    failures, none = [], 0
+    ends = [i for i, _ in headers[1:]] + [len(lines)]
+    for (start, label), end in zip(headers, ends):
+        content = None
+        for line in lines[start:end]:
+            if line.lstrip().startswith(("#", "依據", "沒驗")):
+                break
+            marker = COUNTER_LINE.search(line)
+            if marker:
+                content = line[marker.end():]
+                break
+        if content is None:
+            failures.append(f"選項 {label} 缺「反證：」行")
+        elif "本輪沒讀到" in content:
+            none += 1
+        else:
+            candidates = list(counter_candidates(content))
+            if not candidates:
+                failures.append(f"選項 {label} 的反證沒附出處")
+            elif not any(candidate in source for candidate in candidates for source in sources):
+                failures.append(f"選項 {label} 的反證出處本輪沒讀過")
+    return options, "fail" if failures else "pass", failures, none
 
 
 def opening(text):
@@ -181,8 +331,6 @@ def opening(text):
 def allowlist(home):
     allowed = BUILTIN_ALLOW.copy()
     path = home / ".claude/hooks/readability_allow.txt"
-    if not path.exists():
-        path = Path(__file__).with_name("readability_allow.txt")
     try:
         with path.open(encoding="utf-8") as stream:
             for line in stream:
@@ -238,11 +386,16 @@ def run_hook(home):
     queries, urls, tool_counts = tool_summary(tools)
     evidence = "n/a"
     evidence_fail, evidence_reasons = [], []
+    neg_pass_by = None
     if skip in (None, "detail_requested") and ("推薦" in unquoted(reply) or NEGATIVE.search(unquoted(reply))):
-        evidence_fail, evidence_reasons = check_evidence(reply, queries, urls)
+        files, patterns = local_sources(tools)
+        evidence_fail, evidence_reasons = check_evidence(reply, queries, urls, files, patterns)
+        if not evidence_fail:
+            neg_pass_by = negative_source(reply, queries, urls, files, patterns)
         evidence = "fail" if evidence_fail else "pass"
+    options, counter, counter_fail, counter_none = check_counter(reply, tools, skip)
     plain_fail = bool(failures) and skip is None
-    result = ("fail" if plain_fail or evidence_fail else
+    result = ("fail" if plain_fail or evidence_fail or counter_fail else
               "skip" if skip else "pass")
     append_record(home, {
         "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -250,12 +403,14 @@ def run_hook(home):
         "skip_reason": skip, "head_len": len(head), "backticks": backticks,
         "eng": eng, "fail": failures,
         "evidence": evidence, "evidence_fail": evidence_fail,
+        "options": options, "counter": counter, "counter_fail": counter_fail, "counter_none": counter_none,
         "web": len(queries) + len(urls), "queries": queries,
-        "tool_counts": tool_counts,
-        # 補寫那輪的「使用者訊息」是本 hook 的要求文字（含「白話」），不算 使用者 抱怨
+        "tool_counts": tool_counts, "neg_pass_by": neg_pass_by,
+        # 補寫那輪的「使用者訊息」是本 hook 的要求文字（含「白話」），不算 <使用者> 抱怨
         "user_help": (not active) and bool(USER_HELP.search(question)),
     })
     if result == "fail":
+        reason = ""
         if evidence_fail:
             reason = ("依據檢查沒過（" + "／".join(evidence_reasons) +
                       "）。請先補查證：要推薦或說做不到，就實際搜尋（包括搜「有沒有現成做法」"
@@ -264,19 +419,24 @@ def run_hook(home):
                       "查完仍不確定就寫「依據：憑記憶，沒查」並拿掉推薦。")
             if plain_fail:
                 reason += "補的那段開頭也要白話：三句內、不用代號與英文縮寫。"
-            print(json.dumps({"decision": "block", "reason": reason}))
-            return
-        reasons = []
-        if "len" in failures:
-            reasons.append(f"開頭 {len(head)} 字超過 150")
-        if "code" in failures:
-            reasons.append("夾了程式碼標記")
-        if "eng" in failures:
-            reasons.append("沒解釋的英文詞：" + "、".join(eng))
-        reason = ("開頭沒過白話檢查（" + "／".join(reasons) +
-                  "）。請在下面補一段，最多三句、150 字內：結論、對 使用者 有什麼差別、"
-                  "要他做什麼（沒有就不寫這句）。不要重複上面的內容，不用代號、檔名、"
-                  "英文縮寫。補完就結束，不要再做別的事。")
+        elif plain_fail:
+            reasons = []
+            if "len" in failures:
+                reasons.append(f"開頭 {len(head)} 字超過 150")
+            if "code" in failures:
+                reasons.append("夾了程式碼標記")
+            if "eng" in failures:
+                reasons.append("沒解釋的英文詞：" + "、".join(eng))
+            reason = ("開頭沒過白話檢查（" + "／".join(reasons) +
+                      "）。請在下面補一段，最多三句、150 字內：結論、對 <使用者> 有什麼差別、"
+                      "要他做什麼（沒有就不寫這句）。不要重複上面的內容，不用代號、檔名、"
+                      "英文縮寫。補完就結束，不要再做別的事。")
+        if counter_fail:
+            if reason:
+                reason += "\n"
+            reason += ("選項反證檢查沒過（" + "／".join(counter_fail) +
+                       "）。每個選項下面要一行「反證：」，寫本輪讀到、最不利這個選項的一件事並附出處（檔名、搜尋詞）；"
+                       "真的沒有就寫「反證：本輪沒讀到」。請在下面補寫，不要重寫整則。")
         print(json.dumps({"decision": "block", "reason": reason}))
 
 
@@ -296,16 +456,17 @@ def report(home, days):
             date = datetime.fromisoformat(record["ts"]).astimezone().date()
             if not cutoff <= date <= today:
                 continue
-            counts = daily.setdefault(date, [0, 0, 0, 0, 0, 0])
+            counts = daily.setdefault(date, [0] * 7)
             counts[0] += 1
             counts[{"pass": 1, "fail": 2, "skip": 3}[record["result"]]] += 1
             counts[4] += bool(record.get("user_help"))
             counts[5] += record.get("evidence") == "fail"
+            counts[6] += record.get("counter") == "fail"
     finally:
         if hasattr(stream, "close"):
             stream.close()
-    lines = ["日期\t檢查數\t通過\t未通過\t略過\t通過率\t使用者求助次數\t依據未過"]
-    total = [0] * 6
+    lines = ["日期\t檢查數\t通過\t未通過\t略過\t通過率\t使用者求助次數\t依據未過\t反證未過"]
+    total = [0] * 7
     for date, counts in sorted(daily.items()):
         lines.append(report_line(str(date), counts))
         total = [a + b for a, b in zip(total, counts)]
@@ -314,9 +475,10 @@ def report(home, days):
 
 
 def report_line(label, counts):
-    checked, passed, failed, skipped, helped, evidence_failed = counts
+    checked, passed, failed, skipped, helped, evidence_failed, counter_failed = counts
     rate = f"{passed / (passed + failed):.1%}" if passed + failed else "—"
-    return f"{label}\t{checked}\t{passed}\t{failed}\t{skipped}\t{rate}\t{helped}\t{evidence_failed}"
+    return (f"{label}\t{checked}\t{passed}\t{failed}\t{skipped}\t{rate}\t{helped}"
+            f"\t{evidence_failed}\t{counter_failed}")
 
 
 def log_error(home, error):
@@ -348,7 +510,6 @@ def main(argv=None):
         else:
             run_hook(home)
     except (Exception, SystemExit) as error:
-        print(f"readability_gate: {error}", file=sys.stderr)
         try:
             log_error(home_dir(), error)
         except Exception:

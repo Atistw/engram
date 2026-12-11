@@ -1,0 +1,211 @@
+{
+  "vault-guards": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command|read_url_content|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/vault_guards.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "session-brief": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/session_brief_agy.py",
+        "timeout": 15
+      }
+    ]
+  },
+  "style-and-modes": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/style_modes.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "tier-and-idle-guard": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/tier_idle_guard.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "readability-gate": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/readability_gate_agy.py",
+        "timeout": 15
+      }
+    ]
+  },
+  "plan-quote-gate": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "update_steps",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/plan_quote_gate_agy.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "dispatch-model-gate": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent|swarm|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/dispatch_model_gate_agy.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "dispatch-eval-gate": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/dispatch_eval_gate_agy.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "circuit-breaker": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/circuit_breaker_agy.py",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "invoke_subagent|call_mcp_tool|swarm|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/circuit_breaker_agy.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/circuit_breaker_agy.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "correction-stamp": {
+    "enabled": true,
+    "PostToolUse": [
+      {
+        "matcher": "read_file|view_file|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/correction_stamp_agy.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/correction_stamp_agy.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "prediction-seal": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/prediction_seal_agy.py",
+        "timeout": 15
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/prediction_seal_agy.py",
+        "timeout": 15
+      }
+    ]
+  },
+  "dispatch-tracker": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/dispatch_tracker_agy.py",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "update_steps|invoke_subagent|swarm|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/dispatch_tracker_agy.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "invoke_subagent|swarm|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 hooks/dispatch_tracker_agy.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -X utf8 hooks/dispatch_tracker_agy.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

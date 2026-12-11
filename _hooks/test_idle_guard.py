@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -99,15 +100,16 @@ class LastAssistant(unittest.TestCase):
         self.assertIsNone(g.last_assistant("Z:/nope.jsonl"))
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "t.jsonl")
-            open(p, "w").write("not json\n\n{}\n")
+            Path(p).write_text("not json\n\n{}\n", encoding="utf-8")
             self.assertIsNone(g.last_assistant(p))
 
 
-def run_hook(home, stdin_obj, raw=None):
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONIOENCODING"}  # 模擬 Windows 預設編碼
+def run_hook(home, stdin_obj, raw=None, errors=None):
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "ENGRAM_MOD_ERRORS")}  # 模擬 Windows 預設編碼
     env["USERPROFILE"] = home
     env["HOME"] = home
-    env["ENGRAM_HOOK_STATE"] = os.path.join(home, ".claude")
+    if errors is not None:
+        env["ENGRAM_MOD_ERRORS"] = str(errors)
     data = raw if raw is not None else json.dumps(stdin_obj, ensure_ascii=False).encode("utf-8")
     p = subprocess.run([sys.executable, os.path.join(HERE, "idle_guard.py")], input=data, capture_output=True, env=env)
     return p.returncode, p.stdout.decode("utf-8"), p.stderr.decode("utf-8", errors="replace")
@@ -134,12 +136,12 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("閒置", o["reason"])
         rc2, out2, _ = run_hook(self.home, msg)
         self.assertEqual((rc2, out2), (0, ""))
-        log = open(os.path.join(self.home, ".claude", "idle-guard.log"), encoding="utf-8").read().strip().splitlines()
+        log = (Path(self.home) / '.claude' / 'idle-guard.log').read_text(encoding='utf-8').strip().splitlines()
         self.assertEqual(len(log), 1)
         self.assertNotIn("TASKS", log[0])  # 不記 prompt
 
     def test_config_threshold_respected(self):
-        json.dump({"ctx_min": 400000}, open(os.path.join(self.home, ".claude", "idle-guard.json"), "w"))
+        (Path(self.home) / '.claude' / 'idle-guard.json').write_text(json.dumps({'ctx_min': 400000}), encoding='utf-8')
         rc, out, _ = run_hook(self.home, {"session_id": "s", "transcript_path": self.tp, "prompt": "hi"})
         self.assertEqual((rc, out), (0, ""))
 
@@ -157,21 +159,30 @@ class EndToEnd(unittest.TestCase):
             rc, out, _ = run_hook(self.home, None, raw=raw)
             self.assertEqual((rc, out), (0, ""), raw)
 
+    def test_errors_log_without_stdin_and_empty_input_does_not_log(self):
+        for errors in (None, Path(self.home) / 'override'):
+            log_dir = errors or Path(self.home) / '.claude' / 'mod-errors'
+            self.assertEqual(run_hook(self.home, None, raw=b' \n', errors=errors), (0, '', ''))
+            self.assertEqual(list(log_dir.glob('*.txt')), [])
+            for raw in (b'invalid private prompt', b'[]'):
+                self.assertEqual(run_hook(self.home, None, raw=raw, errors=errors), (0, '', ''))
+            log = next(log_dir.glob('idle_guard_*.txt')).read_text(encoding='utf-8')
+            self.assertEqual(len(log.splitlines()), 2)
+            self.assertIn('\t例外，放行\tJSONDecodeError: ', log)
+            self.assertIn('\t例外，放行\tAttributeError: ', log)
+            self.assertNotIn('private prompt', log)
+
     def test_automated_prompt_never_blocked(self):
         rc, out, _ = run_hook(self.home, {"session_id": "s", "transcript_path": self.tp,
                                          "prompt": 'Another Claude session sent a message:\n<agent-message from="x">'})
         self.assertEqual((rc, out), (0, ""))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Keepalive(unittest.TestCase):
     """2026-10-30：保活成功後（fork 不進對話紀錄）不該再擋。"""
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
+        self.dir = self.enterContext(tempfile.TemporaryDirectory())
         self.ping = os.path.join(self.dir, "keepalive-ping.json")
 
     def write(self, data):
@@ -204,3 +215,7 @@ class Keepalive(unittest.TestCase):
             f.write("{broken")
         self.assertEqual(g.with_keepalive(l0, "sess-1", self.ping), l0)
         self.assertIsNone(g.with_keepalive(None, "sess-1", self.ping))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -30,3 +30,7 @@ if [ -z "$VAULT" ] || [ ! -f "$F" ]; then
 fi
 echo "【開場載入：使用者的工作訴求，來源 99-memory/user_工作訴求.md】"
 awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm' "$F"
+
+if [ -n "$VAULT" ] && [ -f "$VAULT/scripts/ide_update_brief.py" ]; then
+  ENGRAM_VAULT="$VAULT" python -X utf8 "$VAULT/scripts/ide_update_brief.py" --ide claude_desktop 2>/dev/null || true
+fi

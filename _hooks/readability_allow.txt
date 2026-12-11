@@ -1,1 +1,7 @@
-# 通用詞彙，一行一個
+# 白話檢查白名單：<使用者> 看得懂、不必解釋的英文詞，一行一個（2026-11-18 起）
+LINE
+FB
+Teams
+Outlook
+Google
+Antigravity

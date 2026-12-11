@@ -1,11 +1,28 @@
 ---
 tags: [升級指南]
-updated: 2026-11-19
-version: v2.3.0→v2.4.0
+updated: 2026-12-11
+version: v2.4.0→v2.5.0
 status: active
 ---
 
 > **一句話定位**：已在用舊版 Engram 的人，照這份指南升級，不用重新複製整個資料夾、不會丟掉你自己填的內容。
+
+# 升級指南：v2.4.0 → v2.5.0（2026-12-11）
+
+這一版聚焦三件事：**Antigravity × Claude Code 雙端協同**（有鑑於近期 Gemini Neon 的亮眼表現與 Antigravity 迭代至穩定可用，以 `CLAUDE.md` 為單一真相源、透過 `AGENTS.md` 與 `.agents/hooks/` 薄轉接層共用核心規則並附跨端契約測試）、**分身選擇題新制**（拿掉猜機率，改寫效益／代價＋有出處的反證，並修正對帳）、以及**防漂移／紅線／IDE 更新偵測**。全部選用。
+
+## v2.5.0 改了什麼
+
+| 變更 | 為什麼 | 你要做什麼 |
+|------|--------|-----------|
+| 新增 `AGENTS.md`、`.agents/hooks.json`、`.agents/hooks/` 與 `scripts/test_dual_governance_contract.py` | 同時使用 Antigravity 與 Claude Code 時避免維護兩套規則、防止兩端行為漂移 | 用 Antigravity 開啟知識庫即自動載入；跑 `test_dual_governance_contract.py` 確認兩端一致 |
+| `CLAUDE.md`、`docs/分身做法.md`、`_mods/modes`、`_hooks/prediction_seal/`：拿掉選項猜機率（預設 `probs: "off"`），改寫每個選項的效益、代價與「反證：」行；選擇題只在需要拍板時出現；修正對帳（認選項文字、多選、追問略過） | 實測發現把「其他」壓 50% 變文字遊戲，且舊對帳把按鈕文字與追問都算錯 | 換新版 `CLAUDE.md`「分身做法」條文，覆蓋 `_hooks/prediction_seal/` 與 `_mods/modes` |
+| 新增三支 hook：`plan_quote_gate.py`（原題逐字節錄）、`circuit_breaker.py`（連 2 次推翻／擋回自動熔斷）、`redline_guard.py`（未信任雲端 API／全域記憶／治理檔紅線）；新增共用模式規則 `modes_rules.json` | 防止模型偷換原題與無限重試，並把紅線從純文字改成機械攔截 | 依 `_hooks/README.md` 挑要的註冊 |
+| 減摩擦修補：`readability_gate.py` 支援本機查證放行、反證出處檢查、子代理與背景通知不再當新一輪誤攔；`dispatch_model_gate.py` 遇讀網頁助手自動補降檔模型；`vault-guards` 修 Windows `/d/` 與相對路徑；`style_nudge.sh` 瘦身 | 修掉 v2.4.0 在實戰中會誤擋正常操作的幾個痛點 | 覆蓋對應 hook 與 mod，重開 session |
+| 新增 IDE 更新偵測與舊改新對照卡：`scripts/ide_update_brief.py`、`scripts/ide_habit_count.py`、`99-memory/ide_capabilities_delta.md`，串接進 `session_brief.sh` 與 `.agents/hooks/session_brief_agy.py` | 工具版本更新後模型常沿用舊習慣；平常 0 用量，更新時才提醒並限期 7 天退場 | 複製上述檔案，覆蓋 `session_brief.sh` |
+| 新增 `_mods/dispatch-board`（跨 session 派工看板）與兩支通用技能 `_skills/decision-triage`、`_skills/report-coauthor` | 跨視窗追蹤子代理進度；補齊決策前篩與重要報告三步共筆流程 | 挑需要的安裝 |
+
+---
 
 # 升級指南：v2.3.0 → v2.4.0（2026-11-19）
 

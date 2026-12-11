@@ -1,0 +1,6 @@
+{
+  "name": "dispatch-board",
+  "version": "0.1.0",
+  "description": "跨 session 派工進度窗格：子代理、GPT／Gemini 外派還在跑哪些、跑多久、預估多久",
+  "types": "./types/index.d.ts"
+}

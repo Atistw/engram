@@ -40,46 +40,16 @@ test('切到選擇題：該輪被攔下，下一輪帶上規則', async ($, on) 
   expect(ctx(r)).toContain('A 固定是「回報原題」')
 })
 
-test('設定檔 show：選項顯示機率', async ($, on) => {
-  engine($, on, {}, '{"probs":"show"}')
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.prompt.submit({ text: '溝通：選擇題' })
-  const c = ctx(await $.prompt.submit({ text: '下一步' }))
-  expect(c).toContain('約 N%')
-  expect(c).toContain('其他（不選這幾個）')
-})
-
-test('設定檔 hidden：改成寫 HTML 註解', async ($, on) => {
-  engine($, on, {}, '{"probs":"hidden"}')
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const c = ctx(await $.prompt.submit({ text: '溝通：選擇題\n下一步' }))
-  expect(c).toContain('<!-- 猜你選')
-  expect(c).not.toContain('約 N%')
-})
-
-test('設定檔 hide：hidden 的別名', async ($, on) => {
-  engine($, on, {}, '{"probs":"hide"}')
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const c = ctx(await $.prompt.submit({ text: '溝通：選擇題\n下一步' }))
-  expect(c).toContain('<!-- 猜你選')
-  expect(c).not.toContain('約 N%')
-})
-
-test('設定檔 off：不提機率，其他規則照附', async ($, on) => {
-  engine($, on, {}, '{"probs":"off"}')
+test('選擇題模式：改寫效益與代價及反證，不輸出猜機率', async ($, on) => {
+  engine($, on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.submit({ text: '溝通：選擇題' })
   const c = ctx(await $.prompt.submit({ text: '下一步' }))
   expect(c).not.toContain('約 N%')
   expect(c).not.toContain('猜你選')
+  expect(c).toContain('效益')
+  expect(c).toContain('反證：')
   expect(c).toContain('推薦排第一')
-})
-
-test('設定檔壞掉：退回 show', async ($, on) => {
-  engine($, on, {}, '{壞掉')
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.prompt.submit({ text: '溝通：選擇題' })
-  expect(ctx(await $.prompt.submit({ text: '下一步' }))).toContain('約 N%')
 })
 
 test('工作流可切換、可關閉，英文別名與冒號變體都認', async ($, on) => {
@@ -90,7 +60,7 @@ test('工作流可切換、可關閉，英文別名與冒號變體都認', async
   await $.prompt.submit({ text: '/工作：收尾交接' })
   const r: any = await $.prompt.submit({ text: '午休了' })
   expect(ctx(r)).toContain('收尾交接')
-  for (const part of ['限制與偏好', '失敗或放棄', '未收尾', '下一步', '各附背景', '不隨庫同步的設定']) {
+  for (const part of ['限制與偏好', '失敗或放棄', '未收尾', '下一步', 'status: active']) {
     expect(ctx(r)).toContain(part)
   }
   expect(ctx(r)).not.toContain('借鏡評估')

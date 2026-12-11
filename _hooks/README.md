@@ -1,13 +1,13 @@
 ---
 tags: [hook, 選用, Claude-Code, 修正log, 省token]
-updated: 2026-11-19
+updated: 2026-12-11
 status: active
 related: ["[[CLAUDE]]", "[[10-操作手冊/修正log/_模板_修正log]]", "[[99-memory/user_工作訴求]]", "[[_hooks/prediction_seal/README]]"]
 ---
 
 # _hooks：Claude Code 的 hook 腳本（選用）
 
-> **一句話定位**：九組 hook，各自獨立，挑要的裝。都不連網；`prediction_seal` 寫在你的庫裡，`idle_guard`、`readability_gate` 寫自己的狀態檔，幾支 hook 出錯或放行時寫 `~/.claude/mod-errors/` 讓週五排程掃到。自己出錯一律放行，不擋正常工作。
+> **一句話定位**：十二組 hook，各自獨立，挑要的裝。都不連網；`prediction_seal` 寫在你的庫裡，`idle_guard`、`readability_gate`、`plan_quote_gate`、`circuit_breaker` 寫自己的狀態檔，出錯時寫 `~/.claude/mod-errors/` 讓週五排程掃到。自己出錯一律放行，不擋正常工作。Antigravity 2.0 透過 `.agents/hooks/` 薄轉接層直接共用同一套核心邏輯。
 
 | hook | 事件（matcher） | 做什麼 |
 |---|---|---|
@@ -19,7 +19,11 @@ related: ["[[CLAUDE]]", "[[10-操作手冊/修正log/_模板_修正log]]", "[[99
 | `idle_guard.py`（v2.4.0） | UserPromptSubmit | 閒置 ≥60 分鐘且上下文很大時擋一次、建議開新 session；同一則再送一次就放行 |
 | `dispatch_model_gate.py`（v2.4.0） | PreToolUse（`Agent\|Task`） | 主模型是 Opus／Fable 時，擋下會跟著用貴模型的子代理派工；description 或 prompt 寫「選 Opus 因為…」就放行；verifier 與抗辯子代理豁免 |
 | `intake_effort_nudge.py`（v2.4.0） | PreToolUse（`Skill`） | 跑入庫類 skill 時檔位開太高就提醒降檔，不擋 |
-| `readability_gate.py`（v2.4.0） | Stop | 回覆開頭不夠白話、給推薦或說做不到卻沒有「依據：」行、依據說搜過但這一輪沒搜，就要求補寫。白名單在 `readability_allow.txt` |
+| `readability_gate.py`（v2.4.0；v2.5.0 升級） | Stop | 回覆開頭白話、給推薦或說做不到須附「依據：」行（支援本機查證放行）、選項須附有出處的「反證：」行；子代理回報與背景通知不再誤判為新一輪。白名單在 `readability_allow.txt` |
+| `plan_quote_gate.py`（v2.5.0） | PreToolUse（`mcp__ccd_turn__update_plan`） | 多步任務清單第一項須逐字引用使用者本輪原話（`『…』`），防模型偷換題目；同一輪只擋一次 |
+| `circuit_breaker.py`（v2.5.0） | UserPromptSubmit／PostToolUse | 連續 2 次被使用者推翻或驗證被擋回時自動注入熔斷提醒，要求停手先回報原題與卡點 |
+| `redline_guard.py`（v2.5.0） | PreToolUse（`Bash\|PowerShell\|WebFetch\|Write\|Edit\|MultiEdit\|mcp__.*`） | 擋未信任雲端 API 直連（可用 `ENGRAM_BLOCKED_DOMAINS` 自訂）、擋寫入全域記憶、改核心治理檔（`CLAUDE.md`、`AGENTS.md`、`已知陷阱`、個人決策原則檔）前先詢問 |
+| `modes_rules.json`（v2.5.0） | 共用規則檔 | 溝通模式與工作流規則單一真相源，供 Claude Code `_mods/modes` 與 Antigravity `.agents/hooks/style_modes.py` 共用 |
 
 **詞表**：`model_tier_nudge.py` 讀 `ENGRAM_TIER_WORDS` 指定的檔，沒有就讀同資料夾 `tier_words.json`，再沒有就用 `tier_words.example.json`。把範例複製成 `tier_words.json`，在 `person` 填你的上級或敏感對象的名字（用 `|` 分隔）；留空就不看人名，只看題型。`_mods/effort-tier` 讀 `ENGRAM_TIER_WORDS`，沒有就讀 `~/.claude/hooks/tier_words.json`；要兩邊共用同一份，把 `ENGRAM_TIER_WORDS` 設在 `settings.json` 的 `env`，指到你的 `tier_words.json`。
 
@@ -37,18 +41,25 @@ related: ["[[CLAUDE]]", "[[10-操作手冊/修正log/_模板_修正log]]", "[[99
       { "hooks": [
         { "type": "command", "command": "bash \"<你的 engram 路徑>/_hooks/style_nudge.sh\"" },
         { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/model_tier_nudge.py\"" },
-        { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/idle_guard.py\"" }
+        { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/idle_guard.py\"" },
+        { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/circuit_breaker.py\"" }
       ] }
     ],
     "PreToolUse": [
       { "matcher": "Agent|Task",
         "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/dispatch_model_gate.py\"" } ] },
       { "matcher": "Skill",
-        "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/intake_effort_nudge.py\"" } ] }
+        "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/intake_effort_nudge.py\"" } ] },
+      { "matcher": "mcp__ccd_turn__update_plan",
+        "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/plan_quote_gate.py\"" } ] },
+      { "matcher": "Bash|PowerShell|WebFetch|Write|Edit|MultiEdit|mcp__.*",
+        "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/redline_guard.py\"" } ] }
     ],
     "PostToolUse": [
       { "matcher": "Read|Edit|Write",
-        "hooks": [ { "type": "command", "command": "python -I -X utf8 \"<你的 engram 路徑>/_hooks/correction_stamp.py\"" } ] }
+        "hooks": [ { "type": "command", "command": "python -I -X utf8 \"<你的 engram 路徑>/_hooks/correction_stamp.py\"" } ] },
+      { "matcher": "Agent|Task|mcp__usage-band__.*",
+        "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/circuit_breaker.py\"" } ] }
     ],
     "Stop": [
       { "hooks": [ { "type": "command", "command": "python -X utf8 \"<你的 engram 路徑>/_hooks/readability_gate.py\"" } ] }

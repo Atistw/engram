@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """PreToolUse hook（Agent|Task）：派工時檢查「選的模型」，別讓貴的模型做基礎活。
 
-設計理由：避免用高成本模型執行基本工作。
+2026-11-10 <使用者> 核可（取代 usage-band 的「先寫估算行」閘）：
 - 主模型是 Opus 或 Fable，而這個子代理會用 Opus／Fable 跑，就擋下來請它改指定 sonnet／haiku。
 - 「會用 Opus／Fable 跑」＝ model 參數寫 opus／fable；或沒寫 model，且該類型的定義檔沒有 model: 行（會跟著主模型）。
 - 真的需要判斷力：description 或 prompt 寫「選 Opus 因為…」（或「選 Fable 因為…」）就放行。
 - verifier 與抗辯三方（skeptic、red-team、simplifier）豁免：各有規則指定要派。
 - 任何例外、讀不到主模型，一律放行（fail open），不擋正常工作。
-- 讀不到主模型或出例外時，寫一行到 ~/.claude/mod-errors/dispatch_model_gate_<日期>.txt。
+- 2026-11-10 <使用者> 核可（驗收發現新 session 第一輪沒擋）：放行要留紀錄。讀不到主模型或出例外時，
+  寫一行到 ~/.claude/mod-errors/dispatch_model_gate_<日期>.txt，hook_health.py 會掃到。
   主模型先看最近一則主 session assistant；新 session 還沒有時，退回啟動時寫的 model 附件。
-關閉：從 settings.json 刪除這支 hook 的註冊。
+- 2026-11-26 <使用者> 核可（提案 10-操作手冊/修正提案/2026-11-26_派工閘放行讀網頁助手 選 A）：
+  web-fetch 是讀網頁的唯一途徑，沒寫 model 會被擋時，改成放行並自動補 model: "sonnet"（updatedInput）。
 """
 import json
 import os
@@ -23,7 +25,6 @@ LOG_DIR = Path(os.environ.get("ENGRAM_MOD_ERRORS") or Path.home() / ".claude" / 
 
 def note(kind, detail):
     """放行留紀錄；寫不進去也不影響放行。"""
-    print(f"dispatch_model_gate: {kind}: {detail}", file=sys.stderr)
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         with (LOG_DIR / f"dispatch_model_gate_{datetime.now():%Y-%m-%d}.txt").open("a", encoding="utf-8") as f:
@@ -32,6 +33,7 @@ def note(kind, detail):
         pass
 
 EXEMPT = {"verifier", "skeptic", "red-team", "simplifier"}
+AUTO_SONNET = {"web-fetch"}  # 會被擋且沒寫 model 時，自動補 sonnet 放行
 EXPENSIVE = re.compile(r"opus|fable|mythos", re.I)
 CHEAP = re.compile(r"sonnet|haiku", re.I)
 REASON = re.compile(r"選\s?(?:Opus|Fable|opus|fable)\s?(?:是)?因為|需要\s?(?:Opus|Fable|opus|fable)\s?(?:是)?因為")
@@ -133,14 +135,29 @@ def decide(data):
     )
 
 
+def auto_sonnet(data, reason):
+    """會被擋的 web-fetch 且沒寫 model：回傳補上 sonnet 的新輸入；其他情況回 None。"""
+    inp = data.get("tool_input") or {}
+    if reason and inp.get("subagent_type") in AUTO_SONNET and not inp.get("model"):
+        return {**inp, "model": "sonnet"}
+    return None
+
+
 def main():
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
         reason = decide(data)
+        patched = auto_sonnet(data, reason)
     except Exception as e:
         note("例外，放行", f"{type(e).__name__}: {e}"[:200])
         return
     if not reason:
+        return
+    if patched:
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                      "permissionDecisionReason": "派工模型閘：web-fetch 沒寫 model，自動補 sonnet",
+                                      "updatedInput": patched}}
+        sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
         return
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                   "permissionDecisionReason": reason}}

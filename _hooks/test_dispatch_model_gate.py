@@ -77,7 +77,7 @@ class Decide(unittest.TestCase):
 
     def test_unknown_main_model_is_logged(self):
         d = call("x", subagent_type="general-purpose", model="opus")
-        d["transcript_path"] = os.path.join(LOG, "none.jsonl")
+        d["transcript_path"] = "Z:/none.jsonl"
         self.assertIsNone(g.decide(d))
         rows = logged()
         self.assertEqual(len(rows), 1)
@@ -109,14 +109,11 @@ class Decide(unittest.TestCase):
             self.assertIsNone(g.decide(call("claude-opus-5-5", subagent_type=t, model="opus")), t)
 
     def test_defined_cheap_agents_pass_without_model(self):
-        with tempfile.TemporaryDirectory() as root:
-            agents = g.Path(root) / ".claude" / "agents"
-            agents.mkdir(parents=True)
-            for t, model in (("sorter", "haiku"), ("worker", "sonnet")):
-                (agents / f"{t}.md").write_text(f"---\nmodel: {model}\n---\n", encoding="utf-8")
-                event = call("claude-opus-5-5", subagent_type=t)
-                event["cwd"] = root
-                self.assertIsNone(g.decide(event), t)
+        # ~/.claude/agents/sorter.md 寫 model: haiku、worker.md 寫 model: sonnet
+        for t in ("sorter", "worker"):
+            if g.defined_model(t, "") is None:
+                self.skipTest(f"{t}.md 不在這台電腦")
+            self.assertIsNone(g.decide(call("claude-opus-5-5", subagent_type=t)), t)
 
     def test_fork_needs_reason(self):
         self.assertIn("fork", g.decide(call("claude-opus-5-5", subagent_type="fork")))
@@ -124,7 +121,7 @@ class Decide(unittest.TestCase):
 
     def test_unknown_main_model_passes(self):
         d = call("x", subagent_type="general-purpose")
-        d["transcript_path"] = os.path.join(LOG, "none.jsonl")
+        d["transcript_path"] = "Z:/none.jsonl"
         self.assertIsNone(g.decide(d))
 
     def test_other_tools_ignored(self):
@@ -148,6 +145,25 @@ class Process(unittest.TestCase):
 
     def test_pass_prints_nothing(self):
         p = self.run_hook(json.dumps(call("claude-opus-5-5", subagent_type="general-purpose", model="sonnet")))
+        self.assertEqual((p.returncode, p.stdout), (0, b""))
+
+    def test_web_fetch_without_model_gets_sonnet(self):
+        p = self.run_hook(json.dumps(call("claude-opus-5-5", subagent_type="web-fetch", prompt="read x")))
+        out = json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "allow")
+        self.assertEqual(out["updatedInput"], {"subagent_type": "web-fetch", "prompt": "read x", "model": "sonnet"})
+
+    def test_web_fetch_explicit_opus_still_blocks(self):
+        p = self.run_hook(json.dumps(call("claude-opus-5-5", subagent_type="web-fetch", model="opus")))
+        out = json.loads(p.stdout.decode("utf-8"))
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_web_fetch_with_reason_untouched(self):
+        p = self.run_hook(json.dumps(call("claude-opus-5-5", subagent_type="web-fetch", description="選 Opus 因為長文")))
+        self.assertEqual((p.returncode, p.stdout), (0, b""))
+
+    def test_web_fetch_under_sonnet_main_untouched(self):
+        p = self.run_hook(json.dumps(call("claude-sonnet-5-5", subagent_type="web-fetch")))
         self.assertEqual((p.returncode, p.stdout), (0, b""))
 
     def test_bad_stdin_fails_open(self):

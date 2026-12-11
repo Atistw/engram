@@ -17,34 +17,14 @@ const SEL = atom(REF, EMPTY)
 
 
 const ESCALATE =
-  '[上一則他看不懂] 這輪：先用一個日常生活的例子或比喻講核心，再補術語；不出現新的專有名詞或自創詞；不要比上一則更長更密。'
-
-type Probs = 'show' | 'hidden' | 'off'
-
-const PROBS_LINE: Record<Probs, string> = {
-  show: '每個選項後附「約 N%」（猜我選它的機率），最後加一行「其他（不選這幾個）約 N%」，合計 100。',
-  hidden: '機率不要寫在選項後面：回覆最後加一行 <!-- 猜你選 A=70 B=10 其他=20 -->，合計 100。',
-  off: '',
-}
-
-async function probsMode($: any): Promise<Probs> {
-  try {
-    const home = String((await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || '').replace(/\\/g, '/')
-    if (!home) return 'show'
-    const raw = JSON.parse(String(await $.fs.read(`${home}/.claude/choice-mode.json`)))?.probs
-    const mode = raw === 'hide' ? 'hidden' : raw
-    return mode === 'show' || mode === 'hidden' || mode === 'off' ? mode : 'show'
-  } catch {
-    return 'show'
-  }
-}
+  '[上一則使用者看不懂] 這輪：先用一個日常生活的例子或比喻講核心，再補術語；不出現新的專有名詞或自創詞；不要比上一則更長更密。'
 
 const TALK: Mode[] = [
   {
     id: '選擇題',
     names: ['選擇題', 'choice'],
     desc: '一次一題、最多 4 選項、推薦排第一',
-    rule: '[溝通模式：選擇題] 需要我決定時，一次只問一題，選項最多 4 個（A/B/C/D），每個一行，寫成「A：說明」（字母後面一定要有冒號，封存才抓得到）；你的推薦排第一並附一句理由，推薦那一行在選項後面加「（推薦）」。每個選項後附「約 N%」（猜我選它的機率），最後加一行「其他（不選這幾個）約 N%」，合計 100。有出處（或標[臆測]）、成立時會改變選擇的反對理由才寫「最強反對理由」，沒有就不寫，不要湊。你猜我最可能選的跟推薦不同時，另寫一行「我猜你會選 X」。碰到大決策條款或已知盲點：題目開頭標〔守門〕、引用條款，要我說「動用例外」，不可代做。我說「你決定」就照你猜我最可能選的那個直接做，並說做了哪個（守門題除外）。我回一個字母就算決定，不要再追問細節；低風險的細節自己定。選項只放回答原題的路。已到停在時，A 固定是「回報原題」。',
+    rule: '[溝通模式：選擇題] 需要我決定時，一次只問一題，選項最多 4 個（A/B/C/D），每個一行；你的推薦排第一並附一句理由。每個選項寫效益（做了我得到什麼）與代價（時間、算力、風險）以及一行「反證：」（本輪讀到最不利的證據附出處，沒讀到寫「反證：本輪沒讀到」），讓我自己挑；不寫百分比。有出處（或標[臆測]）、成立時會改變選擇的反對理由才寫「最強反對理由」，沒有就不寫，不要湊。碰到個人重大決策原則或已知盲點：題目開頭標〔守門〕、引用條款，要我說「動用例外」，不可代做。我說「你決定」就照推薦的那個直接做，並說做了哪個（守門題除外）。我回一個字母就算決定，不要再追問細節；低風險的細節自己定。選項只放回答原題的路；已到停在時，A 固定是「回報原題」。',
   },
   {
     id: '先提案',
@@ -59,19 +39,19 @@ const WORK: Mode[] = [
     id: '借鏡',
     names: ['借鏡', '借鑑', 'borrow'],
     desc: '外部框架或連結：調研、審視、過關才建置',
-    rule: '[工作流：借鏡評估] 評估外部框架、工具或連結時，先讀 _skills/framework-adoption-gate/SKILL.md，依步驟調研與審視；過關後等我同意才建置。結論說明它是什麼、適用的專案與成本。',
+    rule: '[工作流：借鏡評估] 評估外部框架、工具、連結時，走 framework-adoption-gate：先讀 _skills/framework-adoption-gate/SKILL.md，依其步驟順序做，不跳步。調研由你自做，不外派；備忘錄完成後派獨立唯讀審視者檢查，過關後等我說好才建置，不要先建後審。結論用三句交代：它是什麼、對我哪個專案有用（舉例）、值不值得做（成本）。',
   },
   {
     id: '對上文件',
     names: ['對上文件', '對上', 'upward'],
-    desc: '初稿、預審、修正、交出',
-    rule: '[工作流：對上文件] 初稿 → 自審 → 修正 → 交出。結論先行，數字註明口徑，缺資料列出待確認，不自己補。',
+    desc: '陪練、初稿、冷眼減肥、交出',
+    rule: '[工作流：對上文件] 流程：先查庫陪練對焦骨幹（定案前禁寫正文）→ 產初稿 v0 → 派零前置脈絡子代理冷眼減肥至少 10% 產 v1 → 修正後交出（見 _skills/report-coauthor/SKILL.md）。結論先行，數字註明口徑，缺資料列成清單問我，不自己補。',
   },
   {
     id: '收尾交接',
     names: ['收尾交接', '交接', 'handoff'],
-    desc: '交接檔 + 另一台電腦要同步的清單',
-    rule: '[工作流：收尾交接] 寫交接檔 02-日常運作/待辦追蹤/YYYYMMDD_交接_<主題>.md：一句話現況、已完成及驗證範圍和未驗事項、待決定事項（各附背景、選項、影響與建議）。補充限制與偏好、失敗或放棄的做法及原因、未收尾改動與程序、下一步與最近要求原文。列出不隨庫同步的設定。frontmatter 寫 status: active，接手完成後改 archived。',
+    desc: '交接檔 + 跨環境待同步清單',
+    rule: '[工作流：收尾交接] 寫交接檔 02-日常運作/待辦追蹤/YYYYMMDD_交接_<主題>.md，含：一句話現況／已完成（含驗證範圍與沒驗的）／待<使用者>決定（編號）。再補四欄，沒有就寫「無」：①我的限制與偏好：這輪我說過的要求與糾正，盡量引原話；②試過失敗或放棄的做法與原因，接手者不要再試；③未收尾的東西：未 commit 的改動、背景程序、暫存檔；④下一步：先逐字引用我最近一則要求，再寫停在哪，做完了就寫「等<使用者>指示」。frontmatter 寫 status: active；接手做完或不再需要就改 archived。',
   },
   {
     id: '潤稿',
@@ -115,7 +95,7 @@ async function buildContext($: any, sel: Sel, text: string): Promise<string> {
   const parts: string[] = []
   const t = TALK.find(m => m.id === sel.talk)
   const w = WORK.find(m => m.id === sel.work)
-  if (t) parts.push(t.id === '選擇題' ? t.rule.replace(PROBS_LINE.show, PROBS_LINE[await probsMode($)]) : t.rule)
+  if (t) parts.push(t.rule)
   if (w) parts.push(w.rule)
   if (HELP.test(head)) parts.push(ESCALATE)
   return parts.join('\n')

@@ -1,47 +1,44 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""預測封存：AI 問你做選擇之前，先把它的推薦與「猜你選哪個」封存；你回答後自動對帳，累積分身的準度。
+"""決策預測封存：模型問 <使用者> 做選擇前，先把推薦封存；<使用者> 回答後自動對帳，累積「推薦命中率」。
 
-為什麼：分身準不準，平常沒有可用的數字。AI 每次問你選擇題時本來就會標推薦，這本身就是事前預測，
-不必另外出題。說明見 docs/分身做法.md；安裝見同資料夾 README.md。
+來源：<使用者> 2026-10-29「都做吧」（[[research/20261029_專案目的缺口盤點]] 優先序 3）。
+起因：分身準不準沒有可用數字；前向盲測要 <使用者> 另外出題，10-21 後就停了。
+平常每次問他選擇題時，模型都會標推薦，這本身就是事前預測，不必另外出題。
 
-封存（三個 hook 自動做，包裝檔是同資料夾的 pseal_*.py）：
-  PostToolUse（matcher mcp__ccd_turn__wrap_up，Claude 桌面 app 專用）：有 ask 和 actions 就封存，推薦＝actions[0]。
+封存（三個 hook 自動做，包裝檔在 ~/.claude/hooks/pseal_*.py）：
+  PostToolUse（mcp__ccd_turn__wrap_up）：有 ask 和 actions 就封存，推薦＝actions[0]。
   Stop：讀這一輪最後的回覆，找「A：…／B：…」選項行，帶「推薦」字樣的那個當推薦；
-        同一輪已有 wrap_up 封存就由文字版取代（文字版選項較完整，使用者多半回字母）。
-  UserPromptSubmit：你下一則訊息是單一字母、「方案 B」、或等於某個按鈕的文字，就記成答案；
-        回別的就記「文字」，不算命中也不算未中；系統訊息、其他 session 的訊息不算你的回覆。
-  只寫 <庫根>/99-memory/預測封存/seals.jsonl（每筆帶前一筆的雜湊，直接改舊紀錄看得出來）。
+        同一輪已有 wrap_up 封存就由文字版取代（文字版選項較完整，<使用者> 多半回字母）。
+  UserPromptSubmit：判讀字母、多選及選項文字開頭；未選的問句記「略過」，其餘記「文字」。
+        系統訊息及其他 session 的訊息不算他的回覆。
+  只寫 99-memory/預測封存/seals.jsonl（每筆帶前一筆的雜湊，事後改過看得出來）。
   任何錯誤都寫 ~/.claude/mod-errors/prediction_seal_<日期>.txt 後放行；UserPromptSubmit 不印字（印出的字會進對話）。
-  壞行跳過並記錯、不讓整條停擺；寫入加鎖檔；Stop 的每一步各自包住；
-  還沒顯示過的錯誤，下一次 Stop 用 systemMessage 給你看。
+  2026-10-29 地基修正（抗辯抓到，<使用者> 選 A）：壞行跳過並記錯、不再整條停擺；寫入加鎖檔；
+  Stop 的三步各自包住；還沒顯示過的錯誤，下一次 Stop 用 systemMessage 給 <使用者> 看（失敗不再要等週五）。
 
-查詢（手動，在庫根執行）：
-  python -I -X utf8 _hooks/prediction_seal/prediction_seal.py report     依類別列命中率、機率準度、跳出選項比例、未對帳
+查詢（手動）：
+  python -I -X utf8 _hooks/prediction_seal/prediction_seal.py report     依類別列命中率與未對帳筆數
   python -I -X utf8 _hooks/prediction_seal/prediction_seal.py verify     檢查雜湊鏈有沒有被改
-  python -I -X utf8 _hooks/prediction_seal/prediction_seal.py split [--min-days 14]   列你沒照推薦、還沒回驗誰對的題，和文字回覆
   python -I -X utf8 _hooks/prediction_seal/prediction_seal.py seal --q 問題 --opt A=… --opt B=… --rec A [--conf 70] [--cat 人事]
   python -I -X utf8 _hooks/prediction_seal/prediction_seal.py settle --id <id> --answer B [--quote 原話]
-  python -I -X utf8 _hooks/prediction_seal/prediction_seal.py outcome --id <id> --winner 使用者|模型|都不是 [--note 出處]
-  python -I -X utf8 _hooks/prediction_seal/prediction_seal.py override --id <id> [--answer 字母] [--note 原話]   代做的題你事後推翻
 類別由關鍵字自動判（系統／人事／工作），原文都留著，之後可重分。系統題測的不是業務判斷，報表分開算。
-限制：只抓得到有標推薦的選擇題；你用自己的話回答（不是字母或按鈕）會記成「文字」，要手動 settle。
+限制：只抓得到有標推薦的選擇題；無法對到選項的自由回覆，仍可能要手動 settle。
+  不另外辨識「報進度→略過」：難以訂出可靠判準，仍按一般回覆規則處理。
 
-機率與反對理由：
-  選項後的「約 N%」與「其他 … 約 N%」由 Stop hook 讀進封存（kind=probs），報表列「說的機率 vs 實際」。
-  你用文字回＝沒選列出的選項，算「其他」發生；常跳出選項代表思路或掌握的細節不同，比例往下走才代表分身懂這類事。
-  回覆寫「沒找到會改變選擇的理由」算合格（kind=noobj），報表列占比。
-  開關：同資料夾 config.json 的 probs＝show（顯示，預設）／hidden（寫在 <!-- 猜你選 A=70 其他=30 -->）／off。
+百分比與反對理由（2026-10-29 <使用者> 選 A [[10-操作手冊/修正提案/2026-10-29_幕僚不為反而反]]）：
+  選項後的「約 N%」與「其他 … 約 N%」由 Stop hook 讀進封存（kind=probs），報表列「我說的機率 vs 實際」。
+  <使用者> 用文字回＝沒選我列的選項，算「其他」發生；他說超出選項代表思維或掌握的細節不同，趨同才是懂這項目。
+  幕僚題寫「沒找到會改變選擇的理由」算合格（kind=noobj），報表列占比。
+  開關：99-memory/預測封存/config.json 的 probs＝show（顯示，預設）／hidden（寫在 <!-- 猜你選 A=70 其他=30 -->）／off。
 
-守門與代做：
-  只有〔守門〕要標（碰到你自己訂的重大決策規則或已知盲點）；其餘記「一般」。
-  猜測＝機率最高的字母；回覆裡有「我猜你會選 X」另記一筆 guess；兩樣都沒有＝猜測等於推薦。
-  你回「你決定」「懶得看」這類話＝代做：答案記成當時的猜測，結果「代做」；事後推翻用 override 記。
-  命中＝你的答案等於猜測；答案和推薦不同＝分歧，結果看得到之後用 outcome 記誰對（你確認才算）。
-
-環境變數（都可省略）：
-  ENGRAM_VAULT   庫根目錄；不設就從本腳本位置往上找第一個含 99-memory/ 的資料夾
-  PSEAL_STORE    封存檔路徑；PSEAL_ERRDIR 錯誤檔資料夾；PSEAL_CONFIG 設定檔路徑（測試用）
+角色與猜測（2026-10-29 <使用者> 全案核可 [[10-操作手冊/修正提案/2026-10-29_學決策與幕僚分工]]；同日 <使用者> 選 A 把代言與幕僚合併）：
+  只有〔守門〕要標；其餘記「一般」。舊紀錄的〔代言〕〔幕僚〕〔未標〕報表併進「一般」。
+  猜測＝百分比最高的字母；回覆裡有「我猜你會選 X」另記一筆 guess；兩樣都沒有＝猜測等於推薦。
+  <使用者> 回「你決定」「懶得看」這類話＝代做：答案記成當時的猜測，結果「代做」；事後推翻用 override 記。
+  命中＝<使用者> 的答案等於猜測；答案和推薦不同＝分歧，幕僚題的分歧到期後用 outcome 記誰對（<使用者> 確認才算）。
+  python -I -X utf8 _hooks/prediction_seal/prediction_seal.py outcome --id <id> --winner <使用者>|模型|都不是 [--note 出處]
+  python -I -X utf8 _hooks/prediction_seal/prediction_seal.py override --id <id> [--answer 字母] [--note 原話]   代做的題 <使用者> 事後推翻
 """
 import argparse
 import hashlib
@@ -50,80 +47,72 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-
-
-def find_vault():
-    """ENGRAM_VAULT 優先；否則從腳本位置往上找含 99-memory/ 的資料夾；找不到回 None（寫入時報錯，不亂建資料夾）。"""
-    env = os.environ.get("ENGRAM_VAULT")
-    if env:
-        return Path(env)
-    for p in HERE.parents:
-        if (p / "99-memory").is_dir():
-            return p
-    return None
-
-
-VAULT = find_vault()
-_store = os.environ.get("PSEAL_STORE")
-STORE = Path(_store) if _store else (VAULT / "99-memory" / "預測封存" / "seals.jsonl" if VAULT else None)
+TPE = timezone(timedelta(hours=8))
+VAULT = Path(os.environ.get("ENGRAM_VAULT") or Path(__file__).resolve().parents[2])
+STORE = Path(os.environ.get("PSEAL_STORE") or VAULT / "99-memory" / "預測封存" / "seals.jsonl")
 ERRDIR = Path(os.environ.get("PSEAL_ERRDIR") or Path.home() / ".claude" / "mod-errors")
 SHOWN = ERRDIR / "prediction_seal_shown.txt"  # 已用 systemMessage 顯示過的錯誤行數（依錯誤檔名記）
-CONFIG = Path(os.environ.get("PSEAL_CONFIG") or HERE / "config.json")
-# 字母後可接括號註記：「- **A（推薦）**：…」
+# 字母後可接括號註記：「- **A（推薦）**：…」（2026-10-29 前不允許，文字選擇題 29 題命中 0）
 OPT = re.compile(r"^\s*(?:[-*]\s*)?\**([A-D])(?:（[^）\n]*）|\([^)\n]*\))?\**\s*[：:.、]\s*(.+?)\**\s*$")
-# 「- **A 合併，守門保留（約 60%）（推薦）**：說明」：字母後先接粗體短標題，冒號可有可無
+# 「- **A 合併，守門保留（約 60%）（推薦）**：說明」：字母後先接粗體短標題，冒號可有可無（10-29 這種寫法 0 題封存到）
 OPT_LABEL = re.compile(r"^\s*[-*]\s*\*\*([A-D])\s+([^*\n]{1,80})\*\*\s*(?:[：:]\s*(.*))?$")
 BADSEEN = ERRDIR / "prediction_seal_badlines.txt"  # 已記過的壞行（行號＋內容雜湊），同一行只記一次
-SYS_KW = re.compile(r"hook|mod\b|skill|friday-lint|排程|腳本|vault|TASKS|CHANGELOG|佈署|commit|plugin|雲端|護欄|機制|系統")
-ROLE = re.compile(r"〔(守門)〕")
+SYS_KW = re.compile(
+    r"hook|mod\b|skill|friday-lint|排程|腳本|vault|TASKS|CHANGELOG|佈署|部署|commit|plugin|雲端|護欄|機制|系統"
+    r"|keepalive|idle_guard|prediction_seal|engram|usage-band|effort-tier|advisor|engram-|CLAUDE\.md|settings\.json"
+    r"|GPT|Gemini|Claude|Sonnet|Opus|Haiku|Fable|Luna|Terra|Sol\b|Astra|LLM|模型|選型|派工|外派"
+    r"|封存|題目分類|來源標記|事實與推論分層|百分比|保活|遠端控制|降檔提醒|月掃|入庫|句型|lint"
+    r"|會議助理|會議助手|聲紋|麥克風|辨識|逐字稿|README|session|AutoPush",
+    re.IGNORECASE,
+)
+ROLE = re.compile(r"〔(代言|幕僚|守門)〕")
 GUESS = re.compile(r"我猜你會選\s*\**([A-D])(?![A-Za-z])")
-# 人事類關鍵字。PPL_NAMES 預設是空的：想讓提到某些人的題目歸到「人事」，把名字填進這個清單，
-# 或寫進 config.json 的 "people": ["王經理", ...]（兩者合併）。名字只在你自己的電腦上比對，不會送出。
-PPL_WORDS = ["人事", "接班", "面試", "升遷", "組織", "主管", "人選"]
-PPL_NAMES = []
+PPL_KW = re.compile(r"人事|接班|面試|升遷|組織|拆|主管|人選|老闆|上級")
+CONFIG = Path(os.environ.get("PSEAL_CONFIG") or STORE.with_name("config.json"))
 # 「- **A 三件一起改（約 70%）**：…」字母後可以先接選項文字，同一行第一個「約 N%」才算
 PROB_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**([A-D])(?![A-Za-z0-9]).*?約\s*(\d{1,3})\s*%")
 PROB_OTHER = re.compile(r"^\s*(?:[-*]\s*)?\**其他.*?約\s*(\d{1,3})\s*%")
 PROB_HIDDEN = re.compile(r"<!--\s*猜你選\s*(.+?)-->", re.S)
 NOOBJ = "沒找到會改變選擇的理由"
-# 系統提醒、其他 session 的訊息：不是你打的，不能當成你的回覆
+# 系統提醒、其他 session 的訊息：10-29 回測有 2 題被當成 <使用者> 的回覆記掉
 NOISE = re.compile(r"^\s*<|Another Claude session sent a message|SYSTEM NOTIFICATION")
-LETTER_WORD = re.compile(r"^(?:方案|選)\s*([A-Da-d])(?![A-Za-z0-9])")
-# 「照你推薦」不算代做（那是選推薦，不是選猜測）
+LETTER_WORD = re.compile(r"^(?:方案|選)\s*([A-Da-d])(?![A-Za-z0-9:/\\])")
+# 無分隔只認兩碼，且 DB 是常見縮寫；三項以上請加分隔符（D+B 仍是多選）。
+MULTI_LETTERS = re.compile(
+    r"^([A-D](?:(?:\s*[+＋和、]\s*|\s+)[A-D])+|(?!DB)[A-D]{2})"
+    r"(?![A-Za-z]|[:：][/\\])(?=$|\s|[\u3400-\u9fff]|[^\w\s/\\])"
+)
+OPTION_PERCENT = r"約\s*\d{1,3}\s*[%％]"
+# 比對之前已移除 Markdown 粗體符號。
+OPTION_TAIL = re.compile(
+    rf"[（(]\s*(?:推薦(?:\s*[，,]\s*{OPTION_PERCENT})?|{OPTION_PERCENT})\s*[）)]"
+    rf"|[，,]?\s*{OPTION_PERCENT}"
+)
+URL_QUESTION_TAIL = re.compile(r'''(?:[A-Za-z][A-Za-z0-9+.-]*://|www\.)[^\s<>"'`，。；：！？、（）「」]*\?\Z''', re.I)
+MARKDOWN_LEAD = re.compile(r"^(?:\s*(?:>\s*|#{1,6}\s+|[-+*]\s+|\d+[.)]\s+))+")
+ADJUDICATION_VERSION = 2
+# <使用者> 10-29：「分身只發動在我懶得看和決策時叫你學我」；「照你推薦」不算代做（那是選推薦，不是選猜測）
 DELEGATE = re.compile(r"^\s*(?:你決定|你定吧|你選吧|你選就好|照你猜的|懶得看|你看著辦)")
 
 
 def now():
-    return datetime.now().astimezone()
-
-
-def read_config():
-    try:
-        c = json.loads(CONFIG.read_text(encoding="utf-8"))
-        return c if isinstance(c, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return datetime.now(TPE)
 
 
 def probs_mode():
-    """機率開關。設定檔讀不到就用 show。hide 當 hidden 的別名。"""
-    m = read_config().get("probs", "show")
-    m = "hidden" if m == "hide" else m
-    return m if m in ("show", "hidden", "off") else "show"
-
-
-def ppl_regex():
-    extra = read_config().get("people", [])
-    names = PPL_NAMES + [x for x in extra if isinstance(x, str) and x.strip()] if isinstance(extra, list) else PPL_NAMES
-    return re.compile("|".join(re.escape(w) for w in PPL_WORDS + names))
+    """百分比開關。發佈版預設 off（改用效益／代價／反證）；設定檔指定 show／hidden 才開啟。"""
+    try:
+        m = json.loads(CONFIG.read_text(encoding="utf-8")).get("probs", "off")
+    except (OSError, ValueError, AttributeError):
+        m = "off"
+    return m if m in ("show", "hidden", "off") else "off"
 
 
 def log_err(where, msg):
-    """錯誤一行一筆、tab 分隔（健康檢查腳本用 tab 切）；記錯本身失敗就放棄。"""
+    """錯誤一行一筆、tab 分隔（scripts/hook_health.py 用 tab 切）；記錯本身失敗就放棄。"""
     try:
         ERRDIR.mkdir(parents=True, exist_ok=True)
         with (ERRDIR / f"prediction_seal_{now():%Y-%m-%d}.txt").open("a", encoding="utf-8") as f:
@@ -132,15 +121,9 @@ def log_err(where, msg):
         pass
 
 
-def need_store():
-    if STORE is None:
-        raise RuntimeError("找不到知識庫根目錄（往上找不到 99-memory/），請設環境變數 ENGRAM_VAULT")
-    return STORE
-
-
 def load():
-    """壞行跳過並記錯；否則一行寫壞（逾時被殺、同步衝突）就讓之後每次讀都丟例外、封存整條停擺。"""
-    if STORE is None or not STORE.is_file():
+    """壞行跳過並記錯；2026-10-29 前一行寫壞（逾時被殺、同步衝突）就讓之後每次讀都丟例外、封存整條停擺。"""
+    if not STORE.is_file():
         return []
     rows, bad = [], []
     for i, l in enumerate(STORE.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -151,7 +134,7 @@ def load():
         except ValueError:
             bad.append(f"{i}:{hashlib.sha256(l.encode('utf-8', 'replace')).hexdigest()[:8]}")
     if bad:
-        # 一次 Stop 會呼叫 load 好幾次；壞行不修就每輪重記，會讓警告天天跳、蓋掉真正的新錯誤
+        # 一次 Stop 會呼叫 load 好幾次；壞行不修就每輪重記，會讓警告天天跳、蓋掉真正的新錯誤（10-29 v2 抗辯 red-team 實測）
         try:
             seen = set(BADSEEN.read_text(encoding="utf-8").split())
         except OSError:
@@ -171,7 +154,7 @@ def load():
 class Lock:
     """鎖檔防兩個 session 同時追加、寫出同一個 prev（verify 會誤報竄改）。等 3 秒拿不到就照寫並記錯；10 秒以上的舊鎖視為殘留。"""
     def __init__(self):
-        self.p = need_store().with_name(STORE.name + ".lock")
+        self.p = STORE.with_name(STORE.name + ".lock")
         self.fd = None
 
     def __enter__(self):
@@ -219,14 +202,81 @@ def append(rec):
     return rec
 
 
-def state():
-    """把 seal／settle／supersede 等紀錄合成每題目前的狀態。"""
+def strip_markdown(text):
+    return re.sub(r"[*_`~]", "", MARKDOWN_LEAD.sub("", text.lstrip())).strip()
+
+
+def adjudicate(quote, options):
+    """傳回 (判定類型, 答案)；多選用排序去重的字母字串儲存。"""
+    p = strip_markdown(quote)
+    multi = MULTI_LETTERS.match(p)
+    if multi:
+        letters = sorted(set(re.findall(r"[A-D]", multi[1])))
+        if len(letters) >= 2 and all(k in options for k in letters):
+            return "多選", "".join(letters)
+    m = re.match(r"^([A-Da-d])(?![A-Za-z0-9:/\\])", p) or LETTER_WORD.match(p)
+    if not multi and m and m[1].upper() in options:
+        return "字母", m[1].upper()
+    prefix = re.sub(r"\s+", "", p)
+    scores = {}
+    for k, option in options.items():
+        for part in option.split("｜"):
+            label = strip_markdown(part)
+            label = re.sub(rf"^{re.escape(k)}(?:\s*[:：、.]\s*|\s+)", "", label, count=1)
+            tail = OPTION_TAIL.search(label)
+            if tail:
+                label = label[:tail.start()].rstrip(" \t，,。；;：:（(")
+            label = re.sub(r"\s+", "", label)
+            n = 0
+            for a, b in zip(prefix, label):
+                if a != b:
+                    break
+                n += 1
+            # 「現在看」只有三個字：完整選項文字與完整回覆相同時才允許這類短按鈕。
+            if n >= 4 or (n >= 3 and n == len(prefix) == len(label)):
+                scores[k] = max(scores.get(k, 0), n)
+    if scores:
+        best = [k for k, n in scores.items() if n == max(scores.values())]
+        if len(best) == 1:
+            return "字母", best[0]
+    end = quote.rstrip()
+    if end.endswith(("？", "?")) and not URL_QUESTION_TAIL.search(end):
+        return "略過", None
+    return "文字", None
+
+
+def settle_result(answer, guess):
+    return "文字" if answer is None else ("命中" if guess in answer else "未中")
+
+
+def actual_choices(s):
+    """校準按選項計二元事件；未評分的狀態不產生事件。"""
+    if s["result"] == "文字":
+        return {"其他"}
+    return set(s["answer"]) if s["result"] in ("命中", "未中") else set()
+
+
+def rejudge_line(entries):
+    counts = {k: 0 for k in ("字母", "多選", "略過", "文字")}
+    for _, _, kind, _ in entries:
+        counts[kind] += 1
+    return (f"重判：舊文字／略過→字母 {counts['字母']}、→多選 {counts['多選']}、"
+            f"→略過 {counts['略過']}、→文字 {counts['文字']}")
+
+
+def state(rejudged=None):
+    """合成各題狀態；可收集未標判讀版本的「文字／略過」逐筆重判結果。"""
     seals = {}
     for r in load():
         if r["kind"] == "seal":
             seals[r["id"]] = dict(r, answer=None, result="open")
             seals[r["id"]].setdefault("guess", r["rec"])
-            seals[r["id"]].setdefault("role", "一般")
+            seals[r["id"]].setdefault("role", "未標")
+            # 歷史預設「工作」依現行規則重分；保留原類別，不改雜湊帳本。
+            s = seals[r["id"]]
+            s["cat_original"] = s["cat"]
+            if s["cat"] == "工作":
+                s["cat"] = category(s["question"] + " " + " ".join(s["options"].values()))
         elif r["kind"] in ("settle", "supersede", "guess", "outcome", "lint", "probs", "noobj", "obj", "override") and r["id"] in seals:
             s = seals[r["id"]]
             if r["kind"] == "supersede":
@@ -247,12 +297,19 @@ def state():
             elif r["kind"] == "outcome":
                 s["winner"], s["note"] = r["winner"], r.get("note", "")
             else:
-                s["answer"], s["result"], s["quote"] = r.get("answer"), r["result"], r.get("quote", "")
+                answer, result, quote = r.get("answer"), r["result"], r.get("quote") or ""
+                if not r.get("adjudication") and result in ("文字", "略過"):
+                    # 未標版本的「略過」是舊制的文字回覆，並非新版的未評分問句。
+                    kind, answer = adjudicate(quote, s["options"])
+                    result = kind if kind == "略過" else settle_result(answer, s["guess"])
+                    if rejudged is not None:
+                        rejudged.append((r["id"], quote, kind, answer))
+                s["answer"], s["result"], s["quote"] = answer, result, quote
     return seals
 
 
 def category(text):
-    if ppl_regex().search(text):
+    if PPL_KW.search(text):
         return "人事"
     return "系統" if SYS_KW.search(text) else "工作"
 
@@ -260,7 +317,7 @@ def category(text):
 def seal(question, options, rec, conf=None, cat=None, source="manual", session="", role=None, guess=None):
     text = question + " " + " ".join(options.values())
     m = ROLE.search(question)
-    # 編號加流水號：只用秒數時同一秒兩題會撞號
+    # 編號加流水號：只用秒數時同一秒兩題會撞號（2026-10-29 測試抓到）
     return append({"kind": "seal", "id": f"{now():%Y%m%d-%H%M%S}-{len(load())}", "ts": now().isoformat(timespec="seconds"),
                    "session": session, "source": source, "question": question[:300],
                    "options": {k: v[:200] for k, v in options.items()}, "rec": rec, "conf": conf,
@@ -268,17 +325,16 @@ def seal(question, options, rec, conf=None, cat=None, source="manual", session="
                    "guess": guess or rec})
 
 
-def settle(sid, answer, quote="", delegated=False):
+def settle(sid, answer, quote="", delegated=False, skipped=False):
     s = state().get(sid)
     if not s:
         raise SystemExit(f"找不到 {sid}")
-    if delegated:  # 你叫 AI 代做：答案就是它當時的猜測，不算命中也不算未中
+    if delegated:  # <使用者> 叫我代做：答案就是我當時的猜測，不算命中也不算未中
         return append({"kind": "settle", "id": sid, "ts": now().isoformat(timespec="seconds"),
                        "answer": s["guess"], "result": "代做", "quote": quote[:80]})
-    # 命中看猜測（機率最高的；沒有就看「我猜你會選」，再沒有就等於推薦）；答案和推薦不同另記分歧，報表用
-    result = "文字" if answer is None else ("命中" if answer == s["guess"] else "未中")
+    result = "略過" if skipped else settle_result(answer, s["guess"])
     return append({"kind": "settle", "id": sid, "ts": now().isoformat(timespec="seconds"),
-                   "answer": answer, "result": result, "quote": quote[:80]})
+                   "answer": answer, "result": result, "quote": quote[:80], "adjudication": ADJUDICATION_VERSION})
 
 
 def latest_open(session, within_h=48):
@@ -301,29 +357,30 @@ def hook_post(ev):
         m = re.match(r"^([A-D])\b", label)
         opts[m.group(1) if m else "ABCD"[i]] = (label + "｜" + (a.get("message") or "")).strip("｜")
     seal(ti["ask"], opts, next(iter(opts)), source="wrap_up", session=ev.get("session_id", ""))
-    # json.dumps 預設把中文跳脫成純 ASCII：hook 行程的 stdout 在 Windows 可能是系統預設編碼，直接印中文會變亂碼
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse",
-                                             "additionalContext": role_nudge(ti["ask"])}}))
+                                             "additionalContext": role_nudge(ti["ask"])}}))  # 純 ASCII 跳脫：hook 行程的 stdout 是 cp950，輸出中文引擎會讀成亂碼（2026-10-29 實測）
 
 
 def role_nudge(ask):
-    """wrap_up 問句欄限 100 字、放不下推薦與機率，這裡在模型寫收尾訊息前提醒它把選擇題寫進文字。"""
+    """wrap_up 問句欄限 100 字、放不下推薦與百分比，這裡在模型寫收尾訊息前提醒它把選擇題寫進文字。
+    2026-10-29 代言與幕僚合併後不再要求標角色，只有守門要標。"""
     m = ROLE.search(ask)
-    lines = ["收尾訊息要有：選項 A／B 逐行、推薦排第一並附一句理由；你猜使用者會選的（最高%）跟推薦不同時，另寫「我猜你會選 X」。"]
+    lines = ["收尾訊息要有：選項 A／B 逐行、推薦排第一並附一句理由；每個選項寫效益（做了 <使用者> 得到什麼）與代價（時間、算力、風險），讓他自己挑。"]  # 2026-11-21 <使用者>：百分比改寫效益
+    lines.append("每個選項下面寫一行「反證：」（本輪讀到最不利它的一件事＋出處，沒有就寫「反證：本輪沒讀到」）；原題外的新方向不放進選項。")
     mode = probs_mode()
     if mode == "show":
-        lines.append("每個選項後附「約 N%」（猜使用者選它的機率），最後加一行「其他（不選這幾個）約 N%」，合計 100。")
+        lines.append("每個選項後附「約 N%」（猜 <使用者> 選它的機率），最後加一行「其他（不選這幾個）約 N%」，合計 100。")
     elif mode == "hidden":
-        lines.append("機率不顯示給使用者：回覆最後加一行 <!-- 猜你選 A=70 B=10 其他=20 -->，合計 100。")
+        lines.append("百分比不顯示給使用者：回覆最後加一行 <!-- 猜你選 A=70 B=10 其他=20 -->，合計 100。")
     lines.append("「最強反對理由」只在有出處或標[臆測]、成立時會改變選擇才寫；沒有就不寫，不要湊。")
-    if m:
-        lines.append("〔守門〕題：引用使用者自己訂的重大決策規則條款，要使用者明說「動用例外」；不可代做。")
+    if m and m.group(1) == "守門":
+        lines.append("〔守門〕題：引用決策憲法條款，要 <使用者> 說「動用例外」；不可代做。")
     return chr(10).join(lines)
 
 
 def last_assistant_text(path):
     p = Path(path)
-    if not path or not p.is_file():
+    if not p.is_file():
         return ""
     with p.open("rb") as f:
         f.seek(max(0, p.stat().st_size - 3_000_000))
@@ -425,7 +482,7 @@ def stop_probs(text, sess):
 
 
 def stop_lint(text, sess):
-    # 推薦要附理由：回覆裡連「推薦」都沒有就記一筆，報表看得到
+    # 2026-10-29 <使用者> 指出幕僚題沒給推薦理由：規格要求的兩行，回覆裡沒有就記一筆，報表看得到
     s = latest_open(sess, within_h=1)
     if not s or s["ts"] < (now() - timedelta(minutes=30)).isoformat(timespec="seconds"):
         return
@@ -466,7 +523,7 @@ def hook_stop(ev):
         return
     text = last_assistant_text(ev.get("transcript_path", ""))
     sess = ev.get("session_id", "")
-    # 每步各自包住：任一步丟例外，同一輪後面的封存、猜測、lint 照做
+    # 三步各自包住：2026-10-29 前任一步丟例外，同一輪後面的封存、猜測、lint 全部中斷
     for step in (stop_seal_text, stop_guess, stop_probs, stop_lint):
         try:
             step(text, sess)
@@ -478,7 +535,7 @@ def hook_stop(ev):
         detail = "｜".join(last[1:]) if len(last) > 1 else new[-1]  # 包裝檔寫的錯誤用空白分隔，整行照顯示
         msg = (f"⚠️ 預測封存 hook 有 {len(new)} 筆錯誤還沒給你看過，最新：{detail[:160]}。"
                f"封存可能漏記，細節在 ~/.claude/mod-errors/。")
-        print(json.dumps({"systemMessage": msg}))  # 純 ASCII 跳脫，避開系統預設編碼
+        print(json.dumps({"systemMessage": msg}))  # 純 ASCII 跳脫，避開 cp950
 
 
 def hook_prompt(ev):
@@ -486,30 +543,20 @@ def hook_prompt(ev):
     if not s:
         return
     p = (ev.get("prompt") or "").strip()
-    try:  # 曾見過 prompt 中文到這裡變成 \udcXX 跳脫，盡量還原（原因未查）
+    try:  # 10-29 實測 prompt 中文到這裡變成 \udcXX 跳脫，盡量還原（原因未查）
         p = p.encode("utf-8", "surrogateescape").decode("utf-8")
     except UnicodeError:
         pass
     if NOISE.search(p[:300]):
-        return  # 不是你打的，題目留著等你回
-    # 字母後接中文也算（「A先做」）；排除「D:/」「C:\」這類路徑與英文單字
-    m = re.match(r"^([A-Da-d])(?![A-Za-z0-9:/\\])", p) or LETTER_WORD.match(p)
-    if not m and DELEGATE.match(p):
-        settle(s["id"], None, quote=p, delegated=True)
-        return
-    ans = m.group(1).upper() if m and m.group(1).upper() in s["options"] else None
-    if ans is None:
-        for k, v in s["options"].items():
-            parts = [x.strip() for x in v.split("｜") if x.strip()]
-            if p and (p in parts or any(p.startswith(x) for x in parts if len(x) >= 4)):
-                ans = k
-                break
-    settle(s["id"], ans, quote=p)
+        return  # 不是 <使用者> 打的，題目留著等他回
+    kind, answer = adjudicate(p, s["options"])
+    settle(s["id"], answer, quote=p, delegated=kind == "文字" and bool(DELEGATE.match(p)),
+           skipped=kind == "略過")
 
 
 def run_hook(mode):
     try:
-        # utf-8-sig：stdin 開頭若帶 BOM，json 會丟 JSONDecodeError
+        # utf-8-sig：stdin 開頭若帶 BOM，json 會丟 JSONDecodeError（10-29 00:33 那筆錯誤疑似此因，未證實）
         ev = json.loads(sys.stdin.buffer.read().decode("utf-8-sig", "replace").strip() or "{}")
         {"post": hook_post, "stop": hook_stop, "prompt": hook_prompt}[mode](ev)
     except Exception as e:
@@ -520,7 +567,7 @@ def run_hook(mode):
 # ---------- 查詢 ----------
 
 def cmd_roles(st):
-    """一般題看猜中、分歧、代做；守門題另列，代做就警告。"""
+    """一般題（10-29 前的代言、幕僚、未標都併進來）看猜中、分歧、代做；守門題另列，代做就警告。"""
     rows = sorted(st.values(), key=lambda s: s["ts"])
     for role in ("一般", "守門"):
         rs = [s for s in rows if (s["role"] == "守門") == (role == "守門") and s["result"] in ("命中", "未中", "文字", "代做", "open")]
@@ -529,9 +576,9 @@ def cmd_roles(st):
         done = [s for s in rs if s["result"] in ("命中", "未中")]
         hit = sum(s["result"] == "命中" for s in done)
         line = f"〔{role}〕{len(rs)} 題，猜中 {hit}／{len(done)}"
-        split = [s for s in done if s["answer"] != s["rec"]]
-        won = {w: sum(s.get("winner") == w for s in split) for w in ("使用者", "模型", "都不是")}
-        line += (f"；你沒照建議 {len(split)} 題（事後你對 {won['使用者']}、模型對 {won['模型']}、"
+        split = [s for s in done if s["rec"] not in actual_choices(s)]
+        won = {w: sum(s.get("winner") == w for s in split) for w in ("<使用者>", "模型", "都不是")}
+        line += (f"；你沒照建議 {len(split)} 題（事後 <使用者> 對 {won['<使用者>']}、模型對 {won['模型']}、"
                  f"都不是 {won['都不是']}、未回驗 {len(split) - sum(won.values())}）")
         line += f"；猜的跟建議不同 {sum(s['guess'] != s['rec'] for s in rs)} 題"
         dele = [s for s in rs if s["result"] == "代做"]
@@ -543,14 +590,16 @@ def cmd_roles(st):
         last = rs[-20:]
         if role == "一般" and len(last) == 20 and all(s["guess"] == s["rec"] for s in last):
             line += "；⚠️ 連續 20 題猜的都等於建議，可能只在附和"
-        lack = [s for s in rs if s.get("miss")]
+        # 10-29 起反對理由可以不寫，舊紀錄的「缺 最強反對理由」不再算
+        lack = [s for s in rs if set(s.get("miss") or []) - {"最強反對理由"}]
         if lack:
             line += f"；⚠️ 缺 推薦理由 {len(lack)} 題"
         print(line)
 
 
 def cmd_beyond(st):
-    """文字回覆＝沒選列出的選項；照週、照類別看比例有沒有往下走。類別只有系統／人事／工作三種，比「項目」粗。"""
+    """<使用者> 10-29：「我常超出你的選項，表示思維方式不同，或我掌握的細節不同，越趨同可能是你懂這項目的表現」。
+    文字回覆＝沒選我列的選項；照週、照類別看比例有沒有往下走。類別只有系統／人事／工作三種，比「項目」粗。"""
     by = {}
     for s in st.values():
         if s["result"] in ("命中", "未中", "文字"):
@@ -559,13 +608,13 @@ def cmd_beyond(st):
             b[0] += 1
             b[1] += s["result"] == "文字"
     if by:
-        print("沒選列出的選項（你用文字回）：")
+        print("沒選我列的選項（你用文字回）：")
         for (wk, cat), (n, out) in sorted(by.items()):
             print(f"  {wk} {cat}：{out}／{n}（{out / n:.0%}）")
 
 
 def cmd_calib(st):
-    """說的機率 vs 實際：每題每個選項（含其他）算一對；文字回覆算「其他」發生。"""
+    """我說的機率 vs 實際：每題每個選項（含其他）算一對；文字回覆算「其他」發生。"""
     buckets = [(0, 30), (30, 60), (60, 90), (90, 101)]
     tally = {b: [0, 0, 0] for b in buckets}  # 次數、實際發生、說的機率總和
     odd = 0
@@ -574,37 +623,39 @@ def cmd_calib(st):
         if not p or s["result"] not in ("命中", "未中", "文字"):
             continue
         odd += not 90 <= sum(p.values()) <= 110
-        actual = "其他" if s["result"] == "文字" else s["answer"]
+        actual = actual_choices(s)
         for k, v in p.items():
             b = next(x for x in buckets if x[0] <= v < x[1]) if v <= 100 else buckets[-1]
             tally[b][0] += 1
-            tally[b][1] += k == actual
+            tally[b][1] += k in actual
             tally[b][2] += v
     if not any(t[0] for t in tally.values()):
-        print("機率準度：還沒有附機率、已回覆的題目")
+        print("百分比準度：還沒有附百分比、已回覆的題目")
         return
-    print("機率準度（說的機率 vs 你實際選的）：")
+    print("百分比準度（我說的機率 vs 你實際選的）：")
     for (lo, hi), (n, hit, tot) in tally.items():
         if n:
             print(f"  {lo}～{min(hi, 100)}%：說了 {n} 次（平均 {tot / n:.0f}%），實際發生 {hit} 次（{hit / n:.0%}）")
     if odd:
-        print(f"  ⚠️ {odd} 題的機率加起來不在 90～110")
+        print(f"  ⚠️ {odd} 題的百分比加起來不在 90～110")
 
 
 def cmd_report():
-    st = state()
+    rejudged = []
+    st = state(rejudged)
+    print(rejudge_line(rejudged))
     cmd_roles(st)
     by = {}
     for s in st.values():
-        b = by.setdefault(s["cat"], {"命中": 0, "未中": 0, "文字": 0, "代做": 0, "open": 0, "superseded": 0})
-        b[s["result"]] = b.get(s["result"], 0) + 1
+        b = by.setdefault(s["cat"], {"命中": 0, "未中": 0, "文字": 0, "略過": 0, "代做": 0, "open": 0, "superseded": 0})
+        b[s["result"]] += 1
     if not by:
         print("還沒有封存紀錄")
         return 0
     for cat, b in sorted(by.items()):
         n = b["命中"] + b["未中"]
         rate = f"{b['命中'] / n:.0%}" if n else "—"
-        print(f"{cat}：命中 {b['命中']}／{n}（{rate}），文字回覆 {b['文字']}，未對帳 {b['open']}")
+        print(f"{cat}：命中 {b['命中']}／{n}（{rate}），文字回覆 {b['文字']}，略過 {b['略過']}，未對帳 {b['open']}")
     cmd_beyond(st)
     cmd_calib(st)
     opened = sorted((s for s in st.values() if s["result"] == "open"), key=lambda s: s["ts"])
@@ -615,25 +666,38 @@ def cmd_report():
     return 0
 
 
-def cmd_split(min_days):
-    """月掃分歧回驗用：列出封存超過 min_days 天、你沒照推薦、還沒記誰對的題；另列同期的文字回覆供分類。"""
-    cut = now() - timedelta(days=min_days)
-    st = sorted(state().values(), key=lambda s: s["ts"])
-    old = [s for s in st if datetime.fromisoformat(s["ts"]) <= cut]
-    split = [s for s in old if s["result"] in ("命中", "未中") and s["answer"] != s["rec"] and not s.get("winner")]
-    text = [s for s in old if s["result"] == "文字"]
-    print(f"分歧待回驗（封存超過 {min_days} 天、你沒照推薦、還沒記誰對）：{len(split)} 題")
-    for s in split:
-        print(f"  {s['id']}｜推薦 {s['rec']}｜你選 {s['answer']}｜{s['question'][:60]}")
-    print(f"文字回覆（沒選列出的選項）：{len(text)} 題")
-    for s in text:
-        print(f"  {s['id']}｜推薦 {s['rec']}｜原話：{(s.get('quote') or '')[:40]}｜{s['question'][:40]}")
+def cmd_ask_stats(days):
+    today = now().date()
+    cutoff = today - timedelta(days=days - 1)
+    daily = {}
+    total = [0, 0, 0]
+    for s in state().values():
+        if s.get("source") != "wrap_up":
+            continue
+        day = datetime.fromisoformat(s["ts"]).astimezone(TPE).date()
+        if not cutoff <= day <= today:
+            continue
+        counts = daily.setdefault(day, [0, 0, 0])
+        counts[0] += 1
+        counts[1] += s["result"] not in ("open", "superseded")
+        counts[2] += s["result"] == "文字"
+
+    print("日期\twrap_up 封存\t已 settle\t非選項回覆比例")
+    for day, counts in sorted(daily.items()):
+        print(ask_stats_line(day, *counts))
+        total = [a + b for a, b in zip(total, counts)]
+    print(ask_stats_line("合計", *total))
     return 0
+
+
+def ask_stats_line(label, sealed, settled, outside):
+    rate = f"{outside}/{settled}（{outside / settled:.1%}）" if settled else "—"
+    return f"{label}\t{sealed}\t{settled}\t{rate}"
 
 
 def cmd_verify():
     prev, bad = "", 0
-    lines = STORE.read_text(encoding="utf-8", errors="replace").splitlines() if STORE is not None and STORE.is_file() else []
+    lines = STORE.read_text(encoding="utf-8", errors="replace").splitlines() if STORE.is_file() else []
     for i, l in enumerate(lines, 1):
         if not l.strip():
             continue
@@ -653,7 +717,7 @@ def cmd_verify():
     if bad:
         print(f"雜湊鏈有 {bad} 行壞掉，其餘各段完整")
         return 1
-    print("雜湊鏈完整" if lines else "還沒有封存紀錄（雜湊鏈為空）")
+    print("雜湊鏈完整")
     return 0
 
 
@@ -664,15 +728,15 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("report")
     sub.add_parser("verify")
-    sp = sub.add_parser("split")
-    sp.add_argument("--min-days", type=int, default=14)
+    stats = sub.add_parser("ask-stats")
+    stats.add_argument("--days", type=int, default=7)
     s = sub.add_parser("seal")
     s.add_argument("--q", required=True)
     s.add_argument("--opt", action="append", required=True, help="A=選項文字")
     s.add_argument("--rec", required=True)
     s.add_argument("--conf", type=int)
     s.add_argument("--cat")
-    s.add_argument("--role", choices=["一般", "守門"])
+    s.add_argument("--role", choices=["代言", "幕僚", "守門"])
     s.add_argument("--guess")
     v = sub.add_parser("override")
     v.add_argument("--id", required=True)
@@ -680,7 +744,7 @@ def main():
     v.add_argument("--note", default="")
     o = sub.add_parser("outcome")
     o.add_argument("--id", required=True)
-    o.add_argument("--winner", required=True, choices=["使用者", "模型", "都不是"])
+    o.add_argument("--winner", required=True, choices=["<使用者>", "模型", "都不是"])
     o.add_argument("--note", default="")
     t = sub.add_parser("settle")
     t.add_argument("--id", required=True)
@@ -691,10 +755,10 @@ def main():
         return cmd_report()
     if a.cmd == "verify":
         return cmd_verify()
-    if a.cmd == "split":
-        return cmd_split(a.min_days)
-    if STORE is None:
-        raise SystemExit("找不到知識庫根目錄（往上找不到 99-memory/），請設環境變數 ENGRAM_VAULT")
+    if a.cmd == "ask-stats":
+        if a.days < 1:
+            stats.error("--days must be positive")
+        return cmd_ask_stats(a.days)
     if a.cmd == "seal":
         r = seal(a.q, dict(o.split("=", 1) for o in a.opt), a.rec, a.conf, a.cat, role=a.role, guess=a.guess)
         print(r["id"])

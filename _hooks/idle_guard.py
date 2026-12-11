@@ -5,9 +5,7 @@
 上下文大時（實測近 31 天：21 次久別回來平均重寫約 37.5 萬 token），開新 session 便宜得多。
 只擋「這一次」：同一個閒置事件裡，使用者再送一次就放行。
 
-matcher：無。做什麼：閒置過久且上下文大時擋一次。
-為什麼：避免不必要的快取重建；怎麼關：移除註冊或設 enabled=false。
-設定檔 ENGRAM_HOOK_STATE/idle-guard.json（可省略）：
+設定檔 ~/.claude/idle-guard.json（可省略）：
   {"enabled": true, "gap_min": 60, "ctx_min": 150000}
 全程 fail-open：任何讀檔、解析、寫檔錯誤都放行，不影響正常使用。
 """
@@ -18,12 +16,13 @@ import sys
 import time
 from datetime import datetime
 
-# 狀態集中於使用者指定目錄；預設使用目前工作目錄。
-HOME = os.environ.get("ENGRAM_HOOK_STATE", os.getcwd())
-CFG_PATH = os.path.join(HOME, "idle-guard.json")
-STATE_PATH = os.path.join(HOME, "idle-guard-state.json")
-LOG_PATH = os.path.join(HOME, "idle-guard.log")
-PING_PATH = os.path.join(HOME, "keepalive-ping.json")
+HOME = os.path.expanduser("~")
+CFG_PATH = os.path.join(HOME, ".claude", "idle-guard.json")
+STATE_PATH = os.path.join(HOME, ".claude", "idle-guard-state.json")
+LOG_PATH = os.path.join(HOME, ".claude", "idle-guard.log")
+# cache-keepalive mod 保活成功時寫的時間檔（{ session_id: 毫秒 }）。保活的 fork 不寫進對話紀錄，
+# 只看對話紀錄會把「保活過、快取還在」當成閒置過久而誤擋（2026-10-30 <使用者> 核可）
+PING_PATH = os.path.join(HOME, ".claude", "keepalive-ping.json")
 DEFAULTS = {"enabled": True, "gap_min": 60, "ctx_min": 150000}
 TAIL_BYTES = 800_000
 FRESH_SESSION_TOKENS = 83_000  # 近 31 天新 session 第一回合結束時的上下文中位數
@@ -135,9 +134,8 @@ def _save_state(state):
         keep = dict(sorted(state.items(), key=lambda kv: kv[1].get("at", 0))[-50:])
         with open(STATE_PATH, "w", encoding="utf-8") as f:
             json.dump(keep, f)
-    except OSError as error:
-        print(f"idle_guard: 無法儲存狀態：{error}", file=sys.stderr)
-        raise
+    except OSError:
+        pass
 
 
 def _log(session, action, gap, ctx):
@@ -149,9 +147,23 @@ def _log(session, action, gap, ctx):
         pass
 
 
+def _log_error(exc, msg):
+    try:
+        now = datetime.now().astimezone()
+        directory = os.environ.get("ENGRAM_MOD_ERRORS") or os.path.join(os.path.expanduser("~"), ".claude", "mod-errors")
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, f"idle_guard_{now:%Y-%m-%d}.txt"), "a", encoding="utf-8") as f:
+            f.write(f'{now.isoformat(timespec="seconds")}\t例外，放行\t{type(exc).__name__}: {msg}\n')
+    except Exception:
+        pass  # 留痕失敗也必須放行
+
+
 def main():
     try:
-        data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
+        raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        if not raw.strip():
+            return
+        data = json.loads(raw)
         cfg = load_cfg()
         session = data.get("session_id") or ""
         last = with_keepalive(last_assistant(data.get("transcript_path") or ""), session)
@@ -168,9 +180,10 @@ def main():
         _log(session, "block", gap, ctx)
         out = {"decision": "block", "reason": build_reason(gap, ctx)}
         sys.stdout.buffer.write((json.dumps(out, ensure_ascii=False) + "\n").encode("utf-8"))
-    except Exception as error:  # fail-open
-        print(f"idle_guard: {error}", file=sys.stderr)
-        return
+    except json.JSONDecodeError as e:
+        _log_error(e, e.msg)  # 不含 JSON 文件原文
+    except Exception as e:
+        _log_error(e, '處理 hook 輸入失敗（省略原始例外訊息）')
 
 
 if __name__ == "__main__":

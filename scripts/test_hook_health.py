@@ -1,107 +1,79 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""hook_health.py 的測試：全部用暫存目錄裡造出來的假對話紀錄與假 mod 錯誤檔，不碰你的 ~/.claude。
-
-跑法：python -I -X utf8 scripts/test_hook_health.py
-"""
 import json
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timedelta
-from pathlib import Path
+import unittest
 
 HERE = Path(__file__).resolve().parent
-SCRIPT = HERE / "hook_health.py"
-FAILED = []
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from hook_health import configured_agy_hooks, env_drift  # noqa: E402
 
 
-def run(root, mod_errors, *extra):
-    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SCRIPT), "--root", str(root), "--mod-errors", str(mod_errors), *extra],
-                       capture_output=True, text=True, encoding="utf-8")
-    return r.returncode, r.stdout + r.stderr
+class Reports(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def cli(self, script, *args):
+        return subprocess.run([sys.executable, '-X', 'utf8', str(HERE / script), *map(str, args)],
+                              capture_output=True, text=True, encoding='utf-8', check=False)
+
+    def test_health(self):
+        agy = self.root / 'agy'
+        agy.mkdir()
+        hooks = self.root / 'hooks.json'
+        hooks.write_text(json.dumps({
+            'group': {'Stop': [{'hooks': [{'command': 'python hooks/tester.py'}]}]},
+            'off': {'enabled': False, 'Stop': [{'hooks': [{'command': 'bash off.sh'}]}]},
+        }), encoding='utf-8')
+        self.assertEqual(configured_agy_hooks(hooks), [('group', 'Stop', 'tester.py')])
+        args = ('--since', '2026-11-26', '--until', '2026-11-26', '--root', self.root / 'projects',
+                '--mod-errors', self.root / 'mods', '--settings', self.root / 'settings.json',
+                '--agy-errors', agy, '--agy-hooks', hooks)
+        self.assertEqual(self.cli('hook_health.py', '--skip-env', *args).returncode, 3)
+        for name, line in {'tab': '\t例外，放行\tValueError: tab message',
+                           'space': ' ValueError: space message',
+                           'counter': ' ValueError: counted'}.items():
+            (agy / f'{name}_2026-11-26.txt').write_text(
+                ('3\n' if name == 'counter' else '') + '2026-11-26T12:00:00+08:00' + line + '\n\n',
+                encoding='utf-8')
+        r = self.cli('hook_health.py', '--skip-env', *args)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        for text in ('Antigravity 已掛載 hook', 'tester.py', 'Antigravity hook 錯誤檔：報錯 5 筆',
+                     '最近：例外，放行｜ValueError: tab message', '最近：ValueError: space message',
+                     '最近：ValueError: counted'):
+            self.assertIn(text, r.stdout)
+        self.assertNotIn('off.sh', r.stdout)
+
+    def test_gate_report(self):
+        cc, agy = self.root / 'cc', self.root / 'agy'
+        for folder, events in ((cc, ['eval', 'eval-deny', 'eval-deny']), (agy, ['eval', 'eval', 'eval-deny', 'fire'])):
+            folder.mkdir()
+            (folder / 'code-gate_2026-11-26.jsonl').write_text(''.join(
+                json.dumps({'t': '2026-11-26T12:00:00+08:00', 'ev': e, 'text': folder.name}) + '\n' for e in events
+            ), encoding='utf-8')
+        args = ('--until', '2026-11-26', '--dir', cc)
+        r = self.cli('code_gate_report.py', *args, '--agy-dir', agy)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('攔 1 次', r.stdout)
+        self.assertIn('擋 3 次、寫了評估的輪數 3', r.stdout)
+        self.assertIn('CC 擋 2／評估 1；AGY 擋 1／評估 2', r.stdout)
+        r = self.cli('code_gate_report.py', *args, '--agy-dir', '')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('CC 擋 2／評估 1；AGY 擋 0／評估 0', r.stdout)
+        r = self.cli('code_gate_report.py', '--dir', self.root / 'missing', '--agy-dir', '')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('無紀錄', r.stdout)
 
 
-def check(name, cond, detail=""):
-    print(("PASS " if cond else "FAIL ") + name + ("" if cond else f"  <- {detail}"))
-    if not cond:
-        FAILED.append(name)
+class EnvDrift(unittest.TestCase):
+    def test_lists_verify_failures(self):
+        fake = [sys.executable, '-c', 'print("[通過] a 與 payload 一致"); print("[失敗] hooks/redline_guard.py 與 payload 一致")']
+        self.assertEqual(env_drift(fake), ['[失敗] hooks/redline_guard.py 與 payload 一致'])
 
+    def test_clean_and_broken_verify(self):
+        self.assertEqual(env_drift([sys.executable, '-c', 'print("[通過] x")']), [])
+        self.assertTrue(env_drift(['no-such-binary-xyz'])[0].startswith('[失敗] 跑不起 verify'))
 
-def write_transcript(root: Path, session: str, rows):
-    d = root / "proj-a"
-    d.mkdir(parents=True, exist_ok=True)
-    with open(d / f"{session}.jsonl", "w", encoding="utf-8") as f:
-        for ts, att in rows:
-            f.write(json.dumps({"timestamp": ts, "attachment": att}, ensure_ascii=False) + "\n")
-        f.write(json.dumps({"timestamp": rows[0][0], "type": "user", "message": "這行沒有 attachment，要被略過"}, ensure_ascii=False) + "\n")
-
-
-def iso(dt):
-    return dt.astimezone().isoformat()
-
-
-def main():
-    now = datetime.now().astimezone()
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-
-        # 1 沒有任何錯誤：只有成功的 hook 紀錄，也沒有 mod 錯誤檔
-        root1, mods1 = tmp / "p1", tmp / "m1"
-        write_transcript(root1, "s1", [(iso(now - timedelta(hours=1)), {"type": "hook_success", "hookEvent": "UserPromptSubmit"})])
-        code, out = run(root1, mods1)
-        check("沒錯：exit 0", code == 0, out)
-        check("沒錯：顯示 報錯 0 筆、正常 1 筆", "報錯 0 筆、正常 1 筆" in out, out)
-
-        # 2 有錯：同一支腳本兩筆，分在兩個 session
-        root2, mods2 = tmp / "p2", tmp / "m2"
-        err = {"type": "hook_non_blocking_error", "hookEvent": "UserPromptSubmit",
-               "stderr": "Traceback (most recent call last):\n  File \"C:/x/hooks/my_hook.py\", line 3\nUnicodeEncodeError"}
-        write_transcript(root2, "s1", [(iso(now - timedelta(hours=2)), err), (iso(now - timedelta(hours=1)), err)])
-        write_transcript(root2, "s2", [(iso(now - timedelta(days=1)), err)])
-        code, out = run(root2, mods2)
-        check("有錯：exit 1", code == 1, out)
-        check("有錯：抓到腳本名 my_hook.py 與 3 筆、2 個 session", "my_hook.py｜UserPromptSubmit｜3 筆" in out and "2 個 session" in out, out)
-
-        # 3 stderr 抓不到腳本名：用前 60 字當名稱
-        root3, mods3 = tmp / "p3", tmp / "m3"
-        write_transcript(root3, "s1", [(iso(now - timedelta(hours=1)), {"type": "hook_error", "hookEvent": "Stop", "stderr": "command not found: foo"})])
-        code, out = run(root3, mods3)
-        check("無腳本名：以 stderr 前段當名稱", code == 1 and "command not found: foo｜Stop" in out, out)
-
-        # 4 超出日期範圍的紀錄不算
-        root4, mods4 = tmp / "p4", tmp / "m4"
-        write_transcript(root4, "s1", [(iso(now - timedelta(days=30)), err)])
-        code, out = run(root4, mods4, "--days", "7")
-        check("30 天前的錯不算在 7 天內：exit 0", code == 0, out)
-
-        # 5 mod 錯誤檔：第一行是累計次數
-        mods5 = tmp / "m5"
-        mods5.mkdir()
-        today = now.strftime("%Y-%m-%d")
-        (mods5 / f"effort-tier_{today}.txt").write_text(
-            "3\n2026-01-01T00:00:00Z\tturn.start\tthrow\tboom\n2026-01-01T00:01:00Z\tturn.step\tthrow\t壞了\n", encoding="utf-8")
-        code, out = run(tmp / "none", mods5)
-        check("mod 錯誤檔：exit 1", code == 1, out)
-        check("mod 錯誤檔：次數取第一行、列出最近一筆", "effort-tier｜3 筆" in out and "turn.step" in out, out)
-        check("對話紀錄資料夾不存在：註明只掃 mod", "找不到對話紀錄資料夾" in out, out)
-
-        # 6 舊的 mod 錯誤檔（檔名日期在範圍外）不算
-        mods6 = tmp / "m6"
-        mods6.mkdir()
-        old = (now - timedelta(days=40)).strftime("%Y-%m-%d")
-        (mods6 / f"todo-pane_{old}.txt").write_text("5\nx\ty\tz\tw\n", encoding="utf-8")
-        code, out = run(tmp / "none", mods6)
-        check("舊 mod 錯誤檔不算：exit 0", code == 0 and "mod 錯誤檔：報錯 0 筆" in out, out)
-
-        # 7 日期參數錯
-        code, out = run(root1, mods1, "--since", "不是日期")
-        check("日期格式錯：exit 2", code == 2, out)
-
-    print(f"\n{'全部通過' if not FAILED else '失敗 ' + str(len(FAILED)) + ' 項：' + '、'.join(FAILED)}")
-    return 1 if FAILED else 0
-
-
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.exit(main())
